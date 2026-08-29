@@ -47,11 +47,7 @@ apptainer exec "${SIF}" mvn -version
 
 echo
 echo "Building Splice2Protein..."
-apptainer exec \
-    --bind "${PROJECT_DIR}:${PROJECT_DIR}" \
-    --pwd "${PROJECT_DIR}" \
-    "${SIF}" \
-    mvn -DskipTests package
+apptainer exec --bind "${PROJECT_DIR}:${PROJECT_DIR}" --pwd "${PROJECT_DIR}" "${SIF}" mvn -DskipTests package
 
 JAR_SRC="${PROJECT_DIR}/target/splice2protein-${VERSION}.jar"
 
@@ -80,11 +76,7 @@ if ! command -v apptainer >/dev/null 2>&1; then
     exit 1
 fi
 
-exec apptainer exec \
-    "\${SIF}" \
-    java \${SPLICE2PROTEIN_JAVA_OPTS:--Xmx16g} \
-    -jar "\${JAR}" \
-    "\$@"
+exec apptainer exec "\${SIF}" java \${SPLICE2PROTEIN_JAVA_OPTS:--Xmx16g} -jar "\${JAR}" "\$@"
 EOF
 
 chmod +x "${WRAPPER}"
