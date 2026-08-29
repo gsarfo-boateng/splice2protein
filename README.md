@@ -176,11 +176,7 @@ comparison_A_vs_B    group2    B_rep2
 and run:
 
 ```bash
-splice2protein \
-  ... \
-  --sample-sheet samples.tsv \
-  --salmon-dir /path/to/salmon \
-  --transcript-priority EXPRESSION
+splice2protein --sample-sheet samples.tsv --salmon-dir /path/to/salmon --transcript-priority EXPRESSION
 ```
 
 Splice2Protein resolves each sample as:
