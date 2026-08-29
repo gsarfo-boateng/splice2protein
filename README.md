@@ -103,16 +103,7 @@ container. The cluster's host Java version is therefore not used by Splice2Prote
 This preserves the v1.0.x behavior and reports every compatible transcript:
 
 ```bash
-splice2protein \
-  --format rmats \
-  --count-mode JCEC \
-  --input /path/to/rmats/results \
-  --gtf /path/to/annotation.gtf \
-  --fasta /path/to/genome.fa \
-  --transcript-priority ALL \
-  --out protein_consequences \
-  --fdr 0.05 \
-  --dpsi 0.10
+splice2protein --format rmats --count-mode JCEC --input /path/to/rmats/results --gtf /path/to/annotation.gtf --fasta /path/to/genome.fa --transcript-priority ALL --out protein_consequences --fdr 0.05 --dpsi 0.10
 ```
 
 ## Expression-aware transcript prioritization
@@ -121,19 +112,7 @@ Recommended when transcript-level Salmon quantification from a matching transcri
 reference is available:
 
 ```bash
-splice2protein \
-  --format rmats \
-  --count-mode JCEC \
-  --input /path/to/rmats/results \
-  --gtf /path/to/annotation.gtf \
-  --fasta /path/to/genome.fa \
-  --sample-sheet samples.tsv \
-  --transcript-priority EXPRESSION \
-  --min-tpm 1 \
-  --min-replicates 2 \
-  --out protein_consequences \
-  --fdr 0.05 \
-  --dpsi 0.10
+splice2protein --format rmats --count-mode JCEC --input /path/to/rmats/results --gtf /path/to/annotation.gtf --fasta /path/to/genome.fa --sample-sheet samples.tsv --transcript-priority EXPRESSION --min-tpm 1 --min-replicates 2 --out protein_consequences --fdr 0.05 --dpsi 0.10
 ```
 
 ### Transcript-priority modes
