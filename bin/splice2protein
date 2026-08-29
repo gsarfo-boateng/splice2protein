@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+  DIR="$(cd -P "$(dirname "$SELF")" >/dev/null 2>&1 && pwd)"
+  SELF="$(readlink "$SELF")"
+  [[ "$SELF" != /* ]] && SELF="$DIR/$SELF"
+done
+
+BIN_DIR="$(cd -P "$(dirname "$SELF")" >/dev/null 2>&1 && pwd)"
+PREFIX="$(cd "$BIN_DIR/.." >/dev/null 2>&1 && pwd)"
+JAR="${SPLICE2PROTEIN_JAR:-$PREFIX/lib/splice2protein/splice2protein-1.1.0.jar}"
+JAVA="${JAVA:-java}"
+JAVA_OPTS="${SPLICE2PROTEIN_JAVA_OPTS:--Xmx16g}"
+
+if [[ ! -f "$JAR" ]]; then
+  echo "ERROR: splice2protein jar not found: $JAR" >&2
+  echo "Set SPLICE2PROTEIN_JAR or reinstall the program." >&2
+  exit 1
+fi
+
+exec "$JAVA" $JAVA_OPTS -jar "$JAR" "$@"

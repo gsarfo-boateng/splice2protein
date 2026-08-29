@@ -1,0 +1,7 @@
+comparison	group	sample
+comparison_A_vs_B	group1	A_rep1
+comparison_A_vs_B	group1	A_rep2
+comparison_A_vs_B	group1	A_rep3
+comparison_A_vs_B	group2	B_rep1
+comparison_A_vs_B	group2	B_rep2
+comparison_A_vs_B	group2	B_rep3
