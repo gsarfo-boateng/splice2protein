@@ -58,19 +58,7 @@ or omit `quant_sf` and provide `--salmon-dir` when the layout is:
 ## 6. Recommended strict expression-aware run
 
 ```bash
-splice2protein \
-  --input /path/to/rmats \
-  --gtf /path/to/annotation.gtf \
-  --fasta /path/to/genome.fa \
-  --count-mode JCEC \
-  --sample-sheet samples.tsv \
-  --salmon-dir /path/to/salmon \
-  --transcript-priority EXPRESSION \
-  --min-tpm 1 \
-  --min-replicates 2 \
-  --fdr 0.05 \
-  --dpsi 0.10 \
-  --out protein_consequences_prioritized
+splice2protein --input /path/to/rmats --gtf /path/to/annotation.gtf --fasta /path/to/genome.fa --count-mode JCEC --sample-sheet samples.tsv --salmon-dir /path/to/salmon --transcript-priority EXPRESSION --min-tpm 1 --min-replicates 2 --fdr 0.05 --dpsi 0.10 --out protein_consequences_prioritized
 ```
 
 Use a new output directory for easy comparison with the v1.0.1 all-transcript run.
