@@ -1,0 +1,1109 @@
+---
+title: "Splice2Protein v1.1.0 Downstream Analysis"
+author: "George Boateng-Sarfo"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: show
+---
+
+# Overview
+
+This RMarkdown is the official downstream-analysis companion for
+**Splice2Protein v1.1.0**. Transcript prioritization is assumed to have already
+been performed by the Java program.
+
+Expected inputs:
+
+```text
+splice_protein_consequences.tsv
+transcript_prioritization.tsv
+predicted_proteins.fasta
+splice2protein.sqlite
+```
+
+The workflow covers:
+
+- v1.1.0 output/schema QC
+- event, gene, transcript, and FASTA summaries
+- audit of selected transcripts and compatible candidates
+- expression support and GENCODE annotation provenance
+- protein consequence overall and by comparison
+- consequence by A3SS/A5SS/MXE/RI/SE and comparison
+- severity, CDS/UTR/noncoding, and NMD analyses
+- high-impact, frameshift, in-frame, start-codon, and stop-loss subsets
+- dPSI and protein-length analyses
+- candidate prioritization tables
+- SQLite queries
+- protein FASTA deduplication
+- InterProScan-ready FASTA and mapping tables
+- optional descriptive statistical tests
+
+# 1. Packages
+
+```{r packages, message=FALSE, warning=FALSE}
+
+library(data.table)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(purrr)
+library(ggplot2)
+library(forcats)
+library(scales)
+library(DBI)
+library(RSQLite)
+library(Biostrings)
+
+```
+
+# 2. Paths
+
+Edit `S2P_DIR` if needed.
+
+```{r paths}
+S2P_DIR <- "/Volumes/George/Erica/Human_Lymphiod_protein_consequences_expression/"
+
+CONSEQUENCE_FILE <- file.path(S2P_DIR, "splice_protein_consequences.tsv")
+PRIORITY_FILE <- file.path(S2P_DIR, "transcript_prioritization.tsv")
+PROTEIN_FASTA <- file.path(S2P_DIR, "predicted_proteins.fasta")
+SQLITE_FILE <- file.path(S2P_DIR, "splice2protein.sqlite")
+
+DOWNSTREAM_DIR <- file.path(S2P_DIR, "downstream_analysis")
+TABLE_DIR <- file.path(DOWNSTREAM_DIR, "tables")
+FIGURE_DIR <- file.path(DOWNSTREAM_DIR, "figures")
+INTERPRO_DIR <- file.path(DOWNSTREAM_DIR, "interproscan")
+
+dir.create(TABLE_DIR, recursive = TRUE, showWarnings = FALSE)
+dir.create(FIGURE_DIR, recursive = TRUE, showWarnings = FALSE)
+dir.create(INTERPRO_DIR, recursive = TRUE, showWarnings = FALSE)
+```
+
+# 3. Plotting colors
+
+```{r colors}
+theme_set(theme_classic(base_size = 13))
+
+event_type_levels <- c("A3SS", "A5SS", "MXE", "RI", "SE")
+
+custom_consequence_colors <- c(
+  "FRAMESHIFT" = "#D73027",
+  "IN_FRAME_DELETION" = "#FC8D59",
+  "IN_FRAME_INSERTION" = "#FEE08B",
+  "IN_FRAME_SEQUENCE_CHANGE" = "#91CF60",
+  "NO_PREDICTED_PROTEIN_CHANGE" = "#1A9850",
+  "NONCODING_TRANSCRIPT" = "#66C2A5",
+  "POSSIBLE_STOP_LOSS_OR_EXTENDED_ORF" = "#3288BD",
+  "PREDICTED_NMD" = "#5E4FA2",
+  "START_CODON_DISRUPTION" = "#984EA3",
+  "UTR_ONLY" = "#E7298A")
+
+cds_color <- c(
+  "noncoding_transcript" = "#D73027",
+  "CDS" = "#FC8D59",
+  "5UTR" = "#FEE08B",
+  "3UTR" = "#91CF60",
+  "noncoding_or_complex" = "#1A9850")
+
+severity_colors <- c(
+  "HIGH" = "#D73027",
+  "MODERATE" = "#FC8D59",
+  "LOW" = "#91CF60",
+  "UNCLASSIFIED" = "#BDBDBD")
+
+nmd_color <- c(
+  "A3SS" = "#D73027",
+  "A5SS" = "#FC8D59",
+  "MXE" = "#FEE08B",
+  "RI" = "#91CF60",
+  "SE" = "#1A9850")
+
+expression_tier_colors <- c(
+  "HIGH" = "#1A9850",
+  "MODERATE" = "#91CF60",
+  "LOW" = "#FEE08B",
+  "VERY_LOW" = "#FC8D59",
+  "NOT_DETECTED" = "#D73027")
+```
+
+# 4. Input checks
+
+```{r input-checks}
+input_checks <- tibble(
+  file = c("Consequence table", "Transcript prioritization table", "Predicted protein FASTA", "SQLite database"),
+  path = c(CONSEQUENCE_FILE, PRIORITY_FILE, PROTEIN_FASTA, SQLITE_FILE),
+  exists = file.exists(c(CONSEQUENCE_FILE, PRIORITY_FILE, PROTEIN_FASTA, SQLITE_FILE)))
+
+input_checks
+
+if (!file.exists(CONSEQUENCE_FILE))
+  stop("Missing: ", CONSEQUENCE_FILE)
+
+if (!file.exists(PRIORITY_FILE))
+  stop("Missing: ", PRIORITY_FILE)
+
+if (!file.exists(PROTEIN_FASTA))
+  stop("Missing: ", PROTEIN_FASTA)
+
+if (!file.exists(SQLITE_FILE))
+  warning("SQLite database not found; SQLite sections will be skipped.")
+```
+
+# 5. Load v1.1.0 output tables
+
+```{r load-tables}
+s2p <- fread(CONSEQUENCE_FILE, data.table = FALSE, check.names = FALSE)
+
+priority <- fread(PRIORITY_FILE, data.table = FALSE, check.names = FALSE)
+
+dim(s2p)
+dim(priority)
+
+names(s2p)
+names(priority)
+```
+
+# 6. Helper functions and flexible v1.1.0 column detection
+
+```{r helpers}
+first_existing <- function(df, candidates) {
+  hit <- candidates[candidates %in% names(df)]
+  if (length(hit) == 0) return(NULL)
+  hit[[1]]
+}
+
+as_logical_safe <- function(x) {
+  if (is.logical(x)) return(x)
+
+  z <- tolower(trimws(as.character(x)))
+
+  case_when(
+    z %in% c("true", "t", "1", "yes", "y") ~ TRUE,
+    z %in% c("false", "f", "0", "no", "n") ~ FALSE,
+    TRUE ~ NA)
+}
+
+selected_col <- first_existing(priority, c("selected_transcript", "selected", "primary_transcript"))
+
+rank_col <- first_existing(priority, c("transcript_priority_rank", "priority_rank", "rank"))
+
+expression_supported_col <- first_existing(priority, c("expression_supported", "is_expression_supported"))
+
+expression_tier_col <- first_existing(priority, "expression_tier")
+
+max_tpm_col <- first_existing(priority, c("max_group_mean_TPM", "max_mean_tpm", "max_mean_TPM"))
+
+mane_col <- first_existing(priority, c("MANE_Select", "mane_select"))
+
+mane_plus_col <- first_existing(priority, c("MANE_Plus_Clinical", "mane_plus_clinical"))
+
+appris_col <- first_existing(priority, c("APPRIS_principal", "appris_principal"))
+
+canonical_col <- first_existing(priority, c("Ensembl_canonical", "ensembl_canonical"))
+
+basic_col <- first_existing(priority, c("GENCODE_basic", "gencode_basic"))
+
+protein_coding_col <- first_existing(priority, c("protein_coding", "is_protein_coding"))
+```
+
+# 7. Validate the consequence-table schema
+
+```{r validate-schema}
+required_cols <- c(
+  "comparison",
+  "event_type",
+  "event_id",
+  "gene_id",
+  "gene_symbol",
+  "transcript_id",
+  "FDR",
+  "dPSI",
+  "cds_location",
+  "form1_name",
+  "form2_name",
+  "form1_predicted_NMD",
+  "form2_predicted_NMD",
+  "predicted_consequence",
+  "severity")
+
+missing_cols <- setdiff(required_cols, names(s2p))
+missing_cols
+
+if (length(missing_cols) > 0) {
+  stop("Missing required columns: ", paste(missing_cols, collapse = ", "))
+}
+```
+
+# 8. Normalize data types
+
+```{r normalize-types}
+logical_cols <- intersect(
+  c("form1_predicted_NMD", "form2_predicted_NMD", "protein_sequence_changed", "frame_preserved_by_length"), names(s2p))
+
+for (x in logical_cols) {
+  s2p[[x]] <- as_logical_safe(s2p[[x]])
+}
+
+s2p <- s2p %>%
+  mutate(FDR = as.numeric(FDR), 
+         dPSI = as.numeric(dPSI),
+         event_type = factor(event_type, levels = event_type_levels),
+         any_predicted_NMD =
+           form1_predicted_NMD %in% TRUE |
+           form2_predicted_NMD %in% TRUE)
+
+numeric_cols <- intersect(
+  c(
+    "form1_nt_length",
+    "form2_nt_length",
+    "nt_length_difference",
+    "form1_protein_length",
+    "form2_protein_length",
+    "form1_stop_aa",
+    "form2_stop_aa",
+    "first_aa_difference",
+    "protein_length_difference"),
+  names(s2p))
+
+for (x in numeric_cols) {
+  s2p[[x]] <- suppressWarnings(as.numeric(s2p[[x]]))
+}
+
+for (x in unique(na.omit(c(
+  selected_col,
+  expression_supported_col,
+  mane_col,
+  mane_plus_col,
+  appris_col,
+  canonical_col,
+  basic_col,
+  protein_coding_col
+)))) {
+  priority[[x]] <- as_logical_safe(priority[[x]])
+}
+
+for (x in unique(na.omit(c(rank_col, max_tpm_col)))) {
+  priority[[x]] <- suppressWarnings(as.numeric(priority[[x]]))
+}
+```
+
+# 9. Overall v1.1.0 QC
+
+```{r overall-qc}
+qc_summary <- tibble(
+  metric = c(
+    "Consequence rows",
+    "Unique events",
+    "Unique genes",
+    "Unique selected transcripts",
+    "Comparisons",
+    "Event types",
+    "Prioritization candidate rows"),
+
+  value = c(nrow(s2p),
+
+    s2p %>%
+      distinct(comparison, event_type, event_id) %>%
+      nrow(),
+
+    n_distinct(s2p$gene_symbol),
+
+    n_distinct(s2p$transcript_id),
+
+    n_distinct(s2p$comparison),
+
+    n_distinct(s2p$event_type),
+
+    nrow(priority)))
+
+qc_summary
+
+fwrite(qc_summary,file.path(TABLE_DIR, "00_v1.1.0_QC_summary.tsv"), sep = "\t")
+```
+
+# 10. Selected transcripts per event
+
+For `EXPRESSION` or `PRIMARY` mode, one consequence transcript per event is
+normally expected.
+
+```{r selected-per-event}
+selected_per_event <- s2p %>%
+  distinct(comparison, event_type, event_id, transcript_id) %>%
+  count(comparison, event_type, event_id, name = "n_selected_transcripts")
+
+summary(selected_per_event$n_selected_transcripts)
+
+selected_per_event %>%
+  filter(n_selected_transcripts > 1) %>%
+  arrange(desc(n_selected_transcripts)) %>%
+  head(30)
+```
+
+# 11. Compatible candidate transcripts per event
+
+```{r candidates-per-event}
+candidates_per_event <- priority %>%
+  distinct(comparison, event_type, event_id, transcript_id) %>%
+  count(comparison, event_type, event_id, name = "n_candidate_transcripts")
+
+summary(candidates_per_event$n_candidate_transcripts)
+
+fwrite(candidates_per_event, file.path(TABLE_DIR, "01_candidate_transcripts_per_event.tsv"), sep = "\t")
+```
+
+```{r plot-candidates, fig.width=8, fig.height=5}
+p_candidates <- candidates_per_event %>%
+  ggplot(aes(x = n_candidate_transcripts)) +
+  geom_histogram(binwidth = 1, boundary = 0) +
+  labs(x = "Compatible transcript candidates per event", 
+       y = "Number of events", 
+       title = "Transcript ambiguity before prioritization")
+
+p_candidates
+
+ggsave(file.path(FIGURE_DIR, "01_candidate_transcripts_per_event.pdf"), p_candidates, width = 8, height = 5)
+```
+
+# 12. Identify selected transcripts in the prioritization audit table
+
+```{r selected-priority}
+if (!is.null(selected_col)) {
+
+  selected_priority <- priority %>%
+    filter(.data[[selected_col]] %in% TRUE)
+
+} else if (!is.null(rank_col)) {
+
+  selected_priority <- priority %>%
+    filter(.data[[rank_col]] == 1)
+
+} else {
+
+  selected_priority <- priority %>%
+    semi_join(
+      s2p %>%
+        distinct(comparison, event_type, event_id, transcript_id),
+      by = c("comparison", "event_type", "event_id", "transcript_id"))
+}
+
+dim(selected_priority)
+```
+
+# 13. Confirm consequence-selected transcripts match prioritization-selected transcripts
+
+```{r selected-consistency}
+selected_consistency <- s2p %>%
+  distinct(comparison, event_type, event_id, transcript_id) %>%
+  anti_join(selected_priority %>%
+      distinct(comparison, event_type, event_id, transcript_id),
+    by = c("comparison", "event_type", "event_id", "transcript_id"))
+
+selected_consistency
+```
+
+Ideally, `selected_consistency` contains zero rows.
+
+# 14. Expression support of selected transcripts
+
+```{r expression-support}
+if (!is.null(expression_supported_col)) {
+
+  selected_expression_support <- selected_priority %>%
+    count(expression_supported = .data[[expression_supported_col]],
+      name = "n") %>%
+    mutate(percent = 100 * n / sum(n))
+
+  selected_expression_support
+}
+```
+
+# 15. Selected transcript expression tiers
+
+```{r expression-tiers}
+if (!is.null(expression_tier_col)) {
+
+  selected_expression_tiers <- selected_priority %>%
+    count(expression_tier = .data[[expression_tier_col]], name = "n") %>%
+    mutate(percent = 100 * n / sum(n))
+
+  selected_expression_tiers
+
+  p_expression_tier <- selected_expression_tiers %>%
+    mutate(expression_tier = factor(expression_tier, levels = c("HIGH", "MODERATE", "LOW", "VERY_LOW", "NOT_DETECTED"))) %>%
+    ggplot(aes(x = expression_tier, y = percent, fill = expression_tier)) +
+    geom_col() +
+    scale_fill_manual(values = expression_tier_colors, drop = FALSE) +
+    labs(x = NULL, y = "Selected transcripts (%)", fill = "Expression tier", title = "Expression support of selected transcripts")
+
+  p_expression_tier
+}
+```
+
+# 16. Annotation provenance of selected transcripts
+
+```{r annotation-provenance}
+annotation_cols <- list(
+  protein_coding = protein_coding_col,
+  MANE_Select = mane_col,
+  MANE_Plus_Clinical = mane_plus_col,
+  APPRIS_principal = appris_col,
+  Ensembl_canonical = canonical_col,
+  GENCODE_basic = basic_col)
+
+annotation_summary <- map_dfr(
+  names(annotation_cols),
+  function(label) {
+
+    col <- annotation_cols[[label]]
+
+    if (is.null(col)) return(NULL)
+
+    n_yes <- sum(
+      selected_priority[[col]] %in% TRUE,
+      na.rm = TRUE)
+
+    tibble(
+      annotation = label,
+      n_selected = n_yes,
+      total_selected = nrow(selected_priority),
+      percent = 100 * n_yes / nrow(selected_priority))
+  }
+)
+
+annotation_summary
+
+fwrite(annotation_summary, file.path(TABLE_DIR, "02_selected_transcript_annotation_provenance.tsv"), sep = "\t")
+```
+
+```{r annotation-provenance-plot, fig.width=8, fig.height=5}
+if (nrow(annotation_summary) > 0) {
+
+  p_annotation <- annotation_summary %>%
+    ggplot(aes(x = fct_reorder(annotation, percent), y = percent)) +
+    geom_col() +
+    coord_flip() +
+    labs(x = NULL,  y = "Selected transcripts (%)", title = "Annotation support of selected transcripts")
+
+  p_annotation
+}
+```
+
+# 17. Overall protein-consequence summary
+
+```{r consequence-summary}
+consequence_summary <- s2p %>%
+  count(predicted_consequence, name = "n") %>%
+  mutate(percent = 100 * n / sum(n)) %>%
+  arrange(desc(n))
+
+consequence_summary
+
+fwrite(consequence_summary, file.path(TABLE_DIR, "03_predicted_consequence_summary.tsv"), sep = "\t")
+```
+
+```{r consequence-plot, fig.width=10, fig.height=8}
+p_consequence <- consequence_summary %>%
+  ggplot(aes(x = fct_reorder(predicted_consequence, n), y = n, fill = predicted_consequence)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = custom_consequence_colors, drop = FALSE) +
+  labs(x = NULL, y = "Prioritized event-transcript predictions", fill = "Protein consequence",  title = "Predicted protein consequences after transcript prioritization")
+
+p_consequence
+```
+
+# 18. Consequence by comparison
+
+```{r consequence-by-comparison}
+consequence_comparison_summary <- s2p %>%
+  count(comparison, predicted_consequence, name = "n") %>%
+  group_by(comparison) %>%
+  mutate(percent = 100 * n / sum(n)) %>%
+  ungroup()
+
+p_consequence_comparison <- consequence_comparison_summary %>%
+  ggplot(aes(x = comparison, y = percent, fill = predicted_consequence)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = custom_consequence_colors, drop = FALSE) +
+  labs(x = NULL, y = "Percent of prioritized predictions", fill = "Protein consequence", title = "Predicted protein consequences across comparisons")
+
+p_consequence_comparison
+```
+
+```{r save-consequence-comparison}
+ggsave(file.path(FIGURE_DIR, "04_predicted_consequence_by_comparison.pdf"), p_consequence_comparison, width = 12, height = 7)
+```
+
+# 19. Consequence by event type and comparison
+
+Each event type is normalized independently within each comparison.
+
+```{r event-consequence-comparison}
+event_consequence_comparison_summary <- s2p %>%
+  count(comparison, event_type, predicted_consequence, name = "n") %>%
+  group_by(comparison, event_type) %>%
+  mutate(percent = 100 * n / sum(n)) %>%
+  ungroup()
+
+p_event_consequence_comparison <- event_consequence_comparison_summary %>%
+  ggplot(aes(x = event_type, y = percent, fill = predicted_consequence)) +
+  geom_col() +
+  facet_wrap(~comparison, ncol = 2) +
+  scale_fill_manual(values = custom_consequence_colors, drop = FALSE) +
+  labs(x = "Alternative splicing event",
+    y = "Percent of prioritized predictions",
+    fill = "Protein consequence",
+    title = "Predicted protein consequences by event type across comparisons") +
+  theme(legend.position = "right", strip.text = element_text(size = 10))
+
+p_event_consequence_comparison
+```
+
+```{r save-event-consequence}
+ggsave(file.path(FIGURE_DIR,"05_consequence_by_event_type_and_comparison.pdf"), p_event_consequence_comparison, width = 13, height = 9)
+```
+
+# 20. Severity overall and by comparison
+
+```{r severity}
+severity_summary <- s2p %>%
+  count(severity, name = "n") %>%
+  mutate(percent = 100 * n / sum(n))
+
+severity_summary
+
+severity_comparison_summary <- s2p %>%
+  count(comparison, severity, name = "n") %>%
+  group_by(comparison) %>%
+  mutate(percent = 100 * n / sum(n)) %>%
+  ungroup()
+
+p_severity_comparison <- severity_comparison_summary %>%
+  ggplot(aes(x = severity, y = percent, fill = severity)) +
+  geom_col() +
+  facet_wrap(~comparison, ncol = 2) +
+  scale_fill_manual(values = severity_colors, drop = FALSE) +
+  labs(x = NULL, y = "Percent of prioritized predictions", 
+       fill = "Severity",
+       title = "Predicted protein-consequence severity across comparisons")
+
+p_severity_comparison
+```
+
+# 21. CDS / UTR / noncoding location overall and by comparison
+
+```{r cds-location}
+cds_summary <- s2p %>%
+  count(cds_location, name = "n") %>%
+  mutate(percent = 100 * n / sum(n))
+
+cds_summary
+
+cds_comparison_summary <- s2p %>%
+  count(comparison, cds_location, name = "n") %>%
+  group_by(comparison) %>%
+  mutate(percent = 100 * n / sum(n)) %>%
+  ungroup()
+
+p_cds_comparison <- cds_comparison_summary %>%
+  ggplot(aes(x = comparison, y = percent,
+      fill = cds_location)) +
+  geom_col() +
+  coord_flip() +
+  scale_fill_manual(values = cds_color, drop = FALSE) +
+  labs(x = NULL, y = "Percent of prioritized predictions", fill = "Region",
+    title = "Splicing-event location relative to CDS across comparisons")
+
+p_cds_comparison
+```
+
+# 22. Predicted NMD overall
+
+```{r nmd-overall}
+nmd_overall <- s2p %>%
+  summarise(total_predictions = n(),
+    predicted_NMD = sum(any_predicted_NMD, na.rm = TRUE),
+    percent_NMD =100 * predicted_NMD / total_predictions)
+
+nmd_overall
+```
+
+# 23. Predicted NMD by event type and comparison
+
+```{r nmd-by-event-comparison}
+nmd_by_comparison <- s2p %>%
+  group_by(comparison, event_type) %>%
+  summarise(
+    total = n(),
+    predicted_NMD = sum(any_predicted_NMD, na.rm = TRUE),
+    percent_NMD = 100 * predicted_NMD / total, .groups = "drop")
+
+p_nmd_comparison <- nmd_by_comparison %>%
+  ggplot(aes(x = event_type, y = percent_NMD, fill = event_type)) +
+  geom_col() +
+  facet_wrap(~comparison, ncol = 2) +
+  scale_fill_manual(values = nmd_color, drop = FALSE) +
+  labs(x = "Alternative splicing event",
+    y = "Predicted NMD (%)",
+    fill = "Splicing event",
+    title = "Predicted NMD frequency by event type across comparisons")
+
+p_nmd_comparison
+```
+
+# 24. High-impact and mechanistic subsets
+
+```{r mechanistic-subsets}
+high_impact <- s2p %>%
+  filter(severity == "HIGH") %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+frameshift_events <- s2p %>%
+  filter(predicted_consequence == "FRAMESHIFT") %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+inframe_events <- s2p %>%
+  filter(predicted_consequence %in% c( "IN_FRAME_DELETION", "IN_FRAME_INSERTION", "IN_FRAME_SEQUENCE_CHANGE")) %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+start_codon_events <- s2p %>%
+  filter(predicted_consequence == "START_CODON_DISRUPTION") %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+stop_loss_events <- s2p %>%
+  filter(predicted_consequence == "POSSIBLE_STOP_LOSS_OR_EXTENDED_ORF") %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+nmd_events <- s2p %>%
+  filter(any_predicted_NMD) %>%
+  arrange(FDR, desc(abs(dPSI)))
+
+cat("High-impact:", nrow(high_impact), "\n")
+cat("Frameshift:", nrow(frameshift_events), "\n")
+cat("In-frame:", nrow(inframe_events), "\n")
+cat("Start-codon disruption:", nrow(start_codon_events), "\n")
+cat("Possible stop-loss / extended ORF:", nrow(stop_loss_events), "\n")
+cat("Predicted NMD:", nrow(nmd_events), "\n")
+```
+
+```{r save-mechanistic-subsets}
+fwrite(high_impact, file.path(TABLE_DIR, "08_high_impact_predictions.tsv"), sep = "\t")
+
+fwrite(frameshift_events, file.path(TABLE_DIR, "09_frameshift_predictions.tsv"), sep = "\t")
+
+fwrite(inframe_events, file.path(TABLE_DIR, "10_inframe_protein_changes.tsv"), sep = "\t")
+
+fwrite(nmd_events, file.path(TABLE_DIR, "11_predicted_NMD_events.tsv"), sep = "\t")
+```
+
+# 25. dPSI by predicted consequence
+
+```{r dpsi-by-consequence, fig.width=12, fig.height=6}
+p_dpsi_consequence <- s2p %>%
+  filter(!is.na(dPSI)) %>%
+  ggplot(aes(x = predicted_consequence, y = dPSI, fill = predicted_consequence)) +
+  geom_boxplot(outlier.size = 0.5) +
+  coord_flip() +
+  scale_fill_manual(values = custom_consequence_colors, drop = FALSE) +
+  labs(x = NULL, y = expression(Delta * "PSI"),
+    fill = "Protein consequence",
+    title = "Splicing-effect size by predicted protein consequence") +
+  theme(legend.position = "none")
+
+p_dpsi_consequence
+```
+
+# 26. Absolute dPSI by severity
+
+```{r dpsi-by-severity, fig.width=8, fig.height=5}
+p_dpsi_severity <- s2p %>%
+  mutate(abs_dPSI = abs(dPSI)) %>%
+  ggplot(aes(x = severity, y = abs_dPSI, fill = severity)) +
+  geom_boxplot(outlier.size = 0.5, notch = T) +
+  scale_fill_manual(values = severity_colors, drop = FALSE) +
+  labs(x = NULL, y = expression("|" * Delta * "PSI|"), fill = "Severity", title = "Splicing-effect magnitude by predicted severity")
+
+p_dpsi_severity
+```
+
+# 27. Protein-length change analysis
+
+```{r protein-length-change}
+if ("protein_length_difference" %in% names(s2p)) {
+
+  protein_length_summary <- s2p %>%
+    filter(!is.na(protein_length_difference)) %>%
+    summarise(median_difference = median(protein_length_difference,na.rm = TRUE),
+              median_absolute_difference = median(abs(protein_length_difference),  na.rm = TRUE),
+              mean_absolute_difference = mean(abs(protein_length_difference),
+          na.rm = TRUE), maximum_loss = min( protein_length_difference, na.rm = TRUE),
+          maximum_gain = max(protein_length_difference, na.rm = TRUE))
+
+  protein_length_summary
+}
+```
+
+# 28. Recurrent high-impact genes
+
+```{r recurrent-high-impact}
+recurrent_high_impact_genes <- high_impact %>%
+  distinct(comparison, event_type, event_id, gene_symbol) %>%
+  count(gene_symbol, name = "n_high_impact_events") %>%
+  arrange(desc(n_high_impact_events))
+
+head(recurrent_high_impact_genes, 50)
+```
+
+# 29. Ranked candidate table
+
+```{r ranked-candidate-table}
+severity_rank <- c("HIGH" = 1, "MODERATE" = 2, "LOW" = 3, "UNCLASSIFIED" = 4)
+
+candidate_table <- s2p %>%
+  mutate(severity_rank_num = unname(severity_rank[severity]),
+         abs_dPSI = abs(dPSI)) %>%
+  arrange(severity_rank_num, FDR, desc(abs_dPSI))
+
+fwrite(candidate_table, file.path(TABLE_DIR, "12_ranked_candidate_events.tsv"), sep = "\t")
+
+candidate_table %>%
+  select(comparison, event_type, event_id, gene_symbol, transcript_id, FDR, dPSI, cds_location, predicted_consequence, severity) %>%
+  head(50)
+```
+
+# 30. Join selected prioritization evidence back to the consequence table
+
+```{r join-priority-evidence}
+join_keys <- c("comparison", "event_type", "event_id", "transcript_id")
+
+selected_priority_join <- selected_priority %>%
+  distinct(across(all_of(join_keys)), .keep_all = TRUE)
+
+s2p_with_priority <- s2p %>%
+  left_join(selected_priority_join,
+    by = join_keys, suffix = c("", "_priority"))
+
+dim(s2p_with_priority)
+```
+
+# 31. SQLite QC and example queries
+
+```{r sqlite}
+if (file.exists(SQLITE_FILE)) {
+
+  con <- dbConnect(RSQLite::SQLite(), SQLITE_FILE)
+
+  print(dbListTables(con))
+
+  if ("consequences" %in% dbListTables(con)) {
+
+    print(dbGetQuery(con, "SELECT COUNT(*) AS n FROM consequences "))
+
+    sqlite_summary <- dbGetQuery(con, "SELECT predicted_consequence, COUNT(*) AS n FROM consequences
+    GROUP BY predicted_consequence ORDER BY n DESC")
+
+    print(sqlite_summary)
+
+    high_sql <- dbGetQuery(con,
+      "SELECT comparison, event_type, event_id, gene_symbol, transcript_id, FDR, dPSI, predicted_consequence, severity
+      FROM consequences
+      WHERE severity = 'HIGH'
+      ORDER BY ABS(dPSI) DESC, FDR ASC")
+
+    print(head(high_sql, 30))
+  }
+
+  if ("domain_hits" %in% dbListTables(con)) {
+
+    print(dbGetQuery(con, "
+        SELECT COUNT(*) AS n
+        FROM domain_hits"))
+  }
+
+  dbDisconnect(con)
+}
+```
+
+# 32. Load and QC predicted protein FASTA
+
+```{r protein-fasta-qc}
+proteins <- readAAStringSet(PROTEIN_FASTA)
+
+cat("Protein FASTA records:", format(length(proteins), big.mark = ","), "\n")
+
+summary(width(proteins))
+
+head(names(proteins), 20)
+```
+
+# 33. Protein-length distribution
+
+```{r protein-length-distribution, fig.width=8, fig.height=5}
+protein_length_df <- tibble(protein_id = names(proteins), protein_length = width(proteins))
+
+p_protein_length <- protein_length_df %>%
+  ggplot(aes(x = protein_length)) +
+  geom_histogram(bins = 100) +
+  labs(x = "Predicted protein length (aa)", y = "FASTA records", title = "Predicted protein-length distribution")
+
+p_protein_length
+```
+
+# 34. Deduplicate identical protein sequences before InterProScan
+
+```{r deduplicate-proteins}
+protein_ids <- names(proteins)
+protein_sequences <- as.character(proteins)
+
+unique_sequences <- unique(protein_sequences)
+
+unique_ids <- sprintf("S2P_PROT_%07d", seq_along(unique_sequences))
+
+unique_proteins <- AAStringSet(unique_sequences)
+names(unique_proteins) <- unique_ids
+
+cat("Original protein FASTA records:", format(length(proteins), big.mark = ","), "\n")
+
+cat("Unique protein sequences:", format(length(unique_proteins), big.mark = ","), "\n")
+
+cat("Duplicates removed:", format(length(proteins) - length(unique_proteins), big.mark = ","), "\n")
+```
+
+# 35. Write InterProScan-ready FASTA
+
+```{r write-interpro-fasta}
+UNIQUE_FASTA <- file.path(INTERPRO_DIR, "predicted_proteins.unique.fasta")
+
+writeXStringSet(unique_proteins, filepath = UNIQUE_FASTA, format = "fasta")
+
+UNIQUE_FASTA
+```
+
+# 36. Map original FASTA IDs to unique protein sequences
+
+```{r protein-mapping}
+unique_index <- match(protein_sequences, unique_sequences)
+
+protein_mapping <- tibble(
+  original_protein_id = protein_ids,
+  unique_protein_id = unique_ids[unique_index], protein_length = width(proteins))
+
+head(protein_mapping)
+```
+
+# 37. Parse Splice2Protein FASTA identifiers
+
+```{r parse-protein-ids}
+parsed_mapping <- protein_mapping %>%
+  separate(original_protein_id,
+    into = c("comparison", "event_type", "event_id", "gene_symbol", "transcript_id", "isoform_form"),
+    sep = "\\|", remove = FALSE, fill = "right", extra = "merge")
+
+head(parsed_mapping)
+```
+
+# 38. Save InterProScan mapping tables
+
+```{r save-interpro-mappings}
+fwrite(protein_mapping, file.path(INTERPRO_DIR, "protein_sequence_mapping.tsv"), sep = "\t")
+
+fwrite(parsed_mapping, file.path(INTERPRO_DIR, "protein_sequence_mapping.parsed.tsv"), sep = "\t")
+
+dedup_summary <- tibble(metric = c("Original protein FASTA records", "Unique protein sequences", "Duplicate records removed", "Percent unique"),
+  value = c(length(proteins),
+    length(unique_proteins),
+    length(proteins) - length(unique_proteins), 100 * length(unique_proteins) / length(proteins)))
+
+fwrite(dedup_summary, file.path(TABLE_DIR, "13_protein_deduplication_summary.tsv"), sep = "\t")
+
+dedup_summary
+```
+
+# 39. Optional descriptive test: consequence distribution across comparisons
+
+The chi-square test below is exploratory. Even after transcript prioritization,
+events from the same genes or experimental system are not guaranteed to be fully
+independent.
+
+```{r consequence-chi-square}
+consequence_matrix <- s2p %>%
+  count(comparison, predicted_consequence) %>%
+  pivot_wider(names_from = predicted_consequence, values_from = n, values_fill = 0)
+
+consequence_matrix
+
+test_matrix <- consequence_matrix %>%
+  select(-comparison) %>%
+  as.matrix()
+
+if (nrow(test_matrix) > 1 && ncol(test_matrix) > 1) {
+  suppressWarnings(chisq.test(test_matrix))
+}
+```
+
+# 40. Optional descriptive test: NMD frequency by event type
+
+```{r nmd-chi-square}
+nmd_matrix <- s2p %>%
+  mutate(NMD_status = if_else(any_predicted_NMD, "Predicted_NMD", "Not_predicted_NMD")) %>%
+  count(event_type, NMD_status) %>%
+  pivot_wider(names_from = NMD_status, values_from = n, values_fill = 0)
+
+nmd_matrix
+
+nmd_test_matrix <- nmd_matrix %>%
+  select(-event_type) %>%
+  as.matrix()
+
+if (nrow(nmd_test_matrix) > 1 && ncol(nmd_test_matrix) > 1) {
+  suppressWarnings(chisq.test(nmd_test_matrix))
+}
+```
+
+# 41. Summary by comparison
+
+```{r summary-by-comparison}
+comparison_summary <- s2p %>%
+  group_by(comparison) %>%
+  summarise(n_predictions = n(), n_events = n_distinct(paste(event_type, event_id, sep = ":")),
+            n_genes = n_distinct(gene_symbol),
+            n_transcripts = n_distinct(transcript_id),
+            n_high = sum(severity == "HIGH", na.rm = TRUE),
+            percent_high = 100 * mean(severity == "HIGH", na.rm = TRUE),
+            n_predicted_NMD = sum(any_predicted_NMD, na.rm = TRUE),
+            percent_predicted_NMD = 100 * mean(any_predicted_NMD, na.rm = TRUE),
+            median_abs_dPSI = median(abs(dPSI), na.rm = TRUE), .groups = "drop")
+
+comparison_summary
+
+fwrite(comparison_summary, file.path(TABLE_DIR, "14_summary_by_comparison.tsv"), sep = "\t")
+```
+
+# 42. Summary by event type
+
+```{r summary-by-event-type}
+event_type_summary <- s2p %>%
+  group_by(event_type) %>%
+  summarise(n_predictions = n(),
+    n_genes = n_distinct(gene_symbol),
+    n_high = sum(severity == "HIGH", na.rm = TRUE),
+    percent_high = 100 * mean(severity == "HIGH", na.rm = TRUE),
+    n_predicted_NMD = sum(any_predicted_NMD, na.rm = TRUE),
+    percent_predicted_NMD = 100 * mean(any_predicted_NMD, na.rm = TRUE),
+    median_abs_dPSI = median(abs(dPSI), na.rm = TRUE), .groups = "drop")
+
+event_type_summary
+
+fwrite(event_type_summary, file.path(TABLE_DIR, "15_summary_by_event_type.tsv"), sep = "\t")
+```
+
+# 43. Final QC summary
+
+```{r final-qc}
+final_qc <- tibble(
+  metric = c(
+    "Consequence rows",
+    "Unique events",
+    "Unique genes",
+    "Unique selected transcripts",
+    "Compatible transcript candidate rows",
+    "Protein FASTA records",
+    "Unique protein sequences",
+    "High-impact predictions",
+    "Predicted NMD predictions",
+    "Frameshift predictions",
+    "In-frame protein-changing predictions",
+    "Start-codon disruption predictions",
+    "Possible stop-loss / extended ORF predictions"),
+
+  value = c(nrow(s2p),
+    s2p %>%
+      distinct(comparison, event_type, event_id) %>%
+      nrow(),
+    n_distinct(s2p$gene_symbol),
+    n_distinct(s2p$transcript_id), nrow(priority),
+    length(proteins), length(unique_proteins), nrow(high_impact), nrow(nmd_events), nrow(frameshift_events), nrow(inframe_events), nrow(start_codon_events), nrow(stop_loss_events)))
+
+final_qc
+
+fwrite(final_qc, file.path( TABLE_DIR, "00_final_downstream_QC_summary.tsv"), sep = "\t")
+```
+
+# 44. InterProScan-ready outputs
+
+The recommended InterProScan input after this RMarkdown completes is:
+
+```text
+downstream_analysis/interproscan/predicted_proteins.unique.fasta
+```
+
+The provenance mapping files are:
+
+```text
+downstream_analysis/interproscan/protein_sequence_mapping.tsv
+downstream_analysis/interproscan/protein_sequence_mapping.parsed.tsv
+```
+
+These retain:
+
+```text
+unique protein sequence
+    ↓
+original Splice2Protein protein record
+    ↓
+comparison
+    ↓
+event type
+    ↓
+event ID
+    ↓
+gene
+    ↓
+selected transcript
+    ↓
+splice form
+```
+
+This allows each unique amino-acid sequence to be annotated once without losing
+event-level provenance.
+
+# 45. Interpretation guidance
+
+For an `EXPRESSION`-prioritized Splice2Protein run, the principal unit of
+interpretation is:
+
+```text
+significant splice event
+    ↓
+compatible transcript candidates
+    ↓
+expression-supported transcript selection
+    ↓
+reconstructed splice forms
+    ↓
+predicted protein consequence
+```
+
+Labels such as:
+
+```text
+PREDICTED_NMD
+POSSIBLE_STOP_LOSS_OR_EXTENDED_ORF
+FRAMESHIFT
+IN_FRAME_DELETION
+IN_FRAME_INSERTION
+IN_FRAME_SEQUENCE_CHANGE
+START_CODON_DISRUPTION
+```
+
+should remain explicitly predictive. RNA-seq-based inference does not establish protein abundance, stability, localization, or biological function.
+
+# 46. Session information
+
+```{r session-info}
+sessionInfo()
+```
