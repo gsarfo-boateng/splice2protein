@@ -10,15 +10,11 @@ if [[ ! -f "$JAR_SRC" ]]; then
   mvn -DskipTests package
 fi
 
-mkdir -p \
-  "$PREFIX/bin" \
-  "$PREFIX/lib/splice2protein"
+mkdir -p "$PREFIX/bin" "$PREFIX/lib/splice2protein"
 
-cp "$JAR_SRC" \
-   "$PREFIX/lib/splice2protein/splice2protein-${VERSION}.jar"
+cp "$JAR_SRC" "$PREFIX/lib/splice2protein/splice2protein-${VERSION}.jar"
 
-cp "bin/splice2protein" \
-   "$PREFIX/bin/splice2protein"
+cp "bin/splice2protein" "$PREFIX/bin/splice2protein"
 
 chmod +x "$PREFIX/bin/splice2protein"
 
