@@ -1,4 +1,4 @@
-# Splice2Protein 1.1.0
+# Splice2Protein
 
 `splice2protein` is a standalone Java command-line program for predicting transcript
 and protein consequences of alternative-splicing events.
