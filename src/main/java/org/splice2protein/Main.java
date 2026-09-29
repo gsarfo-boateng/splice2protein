@@ -2,7 +2,7 @@ package org.splice2protein;
 
 import picocli.CommandLine;
 import picocli.CommandLine.*;
-
+import org.splice2protein.util.CitationPrinter;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
 
@@ -140,6 +140,9 @@ public class Main implements Callable<Integer> {
                 minTpm,
                 minReplicates
         ).run();
+        // Print citation only after a successful run
+        CitationPrinter.printCitation();
+
         return 0;
     }
 
