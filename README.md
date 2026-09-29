@@ -1,5 +1,9 @@
 # Splice2Protein
 
+
+<img width="1055" height="1491" alt="Splice2Protein" src="https://github.com/user-attachments/assets/4710ddf7-90ed-4adb-add1-c7ef378b2561" />
+
+
 `splice2protein` is a standalone Java command-line program for predicting transcript
 and protein consequences of alternative-splicing events.
 
