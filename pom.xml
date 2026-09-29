@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
+
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>org.splice2protein</groupId>
   <artifactId>splice2protein</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
   <name>Splice2Protein</name>
 
   <properties>
@@ -15,6 +17,7 @@
   </properties>
 
   <dependencies>
+
     <dependency>
       <groupId>com.github.samtools</groupId>
       <artifactId>htsjdk</artifactId>
@@ -38,10 +41,15 @@
       <artifactId>slf4j-nop</artifactId>
       <version>1.7.36</version>
     </dependency>
+
   </dependencies>
 
   <build>
+
+    <finalName>splice2protein</finalName>
+
     <plugins>
+
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
@@ -52,21 +60,39 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
         <version>3.6.0</version>
+
         <executions>
+
           <execution>
+
             <phase>package</phase>
-            <goals><goal>shade</goal></goals>
+
+            <goals>
+              <goal>shade</goal>
+            </goals>
+
             <configuration>
+
               <createDependencyReducedPom>false</createDependencyReducedPom>
+
               <transformers>
+
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                   <mainClass>org.splice2protein.Main</mainClass>
                 </transformer>
+
               </transformers>
+
             </configuration>
+
           </execution>
+
         </executions>
+
       </plugin>
+
     </plugins>
+
   </build>
+
 </project>
