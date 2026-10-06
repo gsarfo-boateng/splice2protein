@@ -1,5 +1,8 @@
 # Splice2Protein
 
+[![Version](https://img.shields.io/badge/version-0.10.1-blue.svg)](#citation)
+[![Java](https://img.shields.io/badge/Java-8%2B-orange.svg)](#installation)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 <img width="1055" height="1491" alt="Splice2Protein" src="https://github.com/user-attachments/assets/4710ddf7-90ed-4adb-add1-c7ef378b2561" />
 
