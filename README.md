@@ -1,6 +1,6 @@
 # Splice2Protein
 
-[![Version](https://img.shields.io/badge/version-0.10.1-blue.svg)](#citation)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](#citation)
 [![Java](https://img.shields.io/badge/Java-8%2B-orange.svg)](#installation)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
