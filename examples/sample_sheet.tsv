@@ -1,7 +1,0 @@
-comparison	group	sample	quant_sf
-comparison_A_vs_B	group1	A_rep1	/path/to/salmon/A_rep1/quant.sf
-comparison_A_vs_B	group1	A_rep2	/path/to/salmon/A_rep2/quant.sf
-comparison_A_vs_B	group1	A_rep3	/path/to/salmon/A_rep3/quant.sf
-comparison_A_vs_B	group2	B_rep1	/path/to/salmon/B_rep1/quant.sf
-comparison_A_vs_B	group2	B_rep2	/path/to/salmon/B_rep2/quant.sf
-comparison_A_vs_B	group2	B_rep3	/path/to/salmon/B_rep3/quant.sf
