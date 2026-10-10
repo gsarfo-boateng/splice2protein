@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use Splice2Protein, please cite this software."
+title: "Splice2Protein: transcript-aware reconstruction and prediction of protein consequences from alternative splicing"
+type: software
+authors:
+  - family-names: "Boateng-Sarfo"
+    given-names: "George"
+version: "1.2.1"
+date-released: "2026-10-10"
+url: "https://github.com/gsarfo-boateng/splice2protein"
+repository-code: "https://github.com/gsarfo-boateng/splice2protein"

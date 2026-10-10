@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -8,7 +7,7 @@
 
   <groupId>org.splice2protein</groupId>
   <artifactId>splice2protein</artifactId>
-  <version>1.1.1</version>
+  <version>1.2.1</version>
   <name>Splice2Protein</name>
 
   <properties>
@@ -16,40 +15,9 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
-  <dependencies>
-
-    <dependency>
-      <groupId>com.github.samtools</groupId>
-      <artifactId>htsjdk</artifactId>
-      <version>4.1.1</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.xerial</groupId>
-      <artifactId>sqlite-jdbc</artifactId>
-      <version>3.46.0.0</version>
-    </dependency>
-
-    <dependency>
-      <groupId>info.picocli</groupId>
-      <artifactId>picocli</artifactId>
-      <version>4.7.6</version>
-    </dependency>
-
-    <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>slf4j-nop</artifactId>
-      <version>1.7.36</version>
-    </dependency>
-
-  </dependencies>
-
   <build>
-
     <finalName>splice2protein</finalName>
-
     <plugins>
-
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
@@ -58,41 +26,21 @@
 
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-shade-plugin</artifactId>
-        <version>3.6.0</version>
-
-        <executions>
-
-          <execution>
-
-            <phase>package</phase>
-
-            <goals>
-              <goal>shade</goal>
-            </goals>
-
-            <configuration>
-
-              <createDependencyReducedPom>false</createDependencyReducedPom>
-
-              <transformers>
-
-                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                  <mainClass>org.splice2protein.Main</mainClass>
-                </transformer>
-
-              </transformers>
-
-            </configuration>
-
-          </execution>
-
-        </executions>
-
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>org.splice2protein.Main</mainClass>
+            </manifest>
+            <manifestEntries>
+              <Implementation-Title>Splice2Protein</Implementation-Title>
+              <Implementation-Version>1.2.1</Implementation-Version>
+            </manifestEntries>
+          </archive>
+        </configuration>
       </plugin>
-
     </plugins>
-
   </build>
 
 </project>

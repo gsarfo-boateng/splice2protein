@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+JAR="${SPLICE2PROTEIN_JAR:-$ROOT/target/splice2protein.jar}"
+
+if ! command -v java >/dev/null 2>&1; then
+  echo "ERROR: Java was not found. Splice2Protein requires Java 17 or newer." >&2
+  exit 1
+fi
+
+if [[ ! -f "$JAR" ]]; then
+  echo "ERROR: splice2protein.jar not found: $JAR" >&2
+  echo "Run ./build.sh first, or set SPLICE2PROTEIN_JAR." >&2
+  exit 1
+fi
+
+exec java -jar "$JAR" "$@"

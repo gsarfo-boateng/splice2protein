@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
+set -euo pipefail
 
-PREFIX="${1:-$HOME/.local}"
-VERSION="1.1.0"
-JAR_SRC="target/splice2protein-${VERSION}.jar"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX="${PREFIX:-$HOME/.local}"
+LIBDIR="$PREFIX/lib/splice2protein"
+BINDIR="$PREFIX/bin"
 
-if [[ ! -f "$JAR_SRC" ]]; then
-  echo "Building splice2protein..."
-  mvn -DskipTests package
+if [[ ! -f "$ROOT/target/splice2protein.jar" ]]; then
+  "$ROOT/build.sh"
 fi
 
-mkdir -p "$PREFIX/bin" "$PREFIX/lib/splice2protein"
+mkdir -p "$LIBDIR" "$BINDIR"
+cp "$ROOT/target/splice2protein.jar" "$LIBDIR/splice2protein.jar"
 
-cp "$JAR_SRC" "$PREFIX/lib/splice2protein/splice2protein-${VERSION}.jar"
+cat > "$BINDIR/splice2protein" <<LAUNCHER
+#!/usr/bin/env bash
+set -euo pipefail
+exec java -jar "$LIBDIR/splice2protein.jar" "\$@"
+LAUNCHER
+chmod +x "$BINDIR/splice2protein"
 
-cp "bin/splice2protein" "$PREFIX/bin/splice2protein"
-
-chmod +x "$PREFIX/bin/splice2protein"
-
+echo "Installed Splice2Protein to:"
+echo "  $LIBDIR/splice2protein.jar"
+echo "  $BINDIR/splice2protein"
 echo
-echo "Installed:"
-echo "  $PREFIX/bin/splice2protein"
-echo "  $PREFIX/lib/splice2protein/splice2protein-${VERSION}.jar"
-echo
-echo "If needed, add this to your shell configuration:"
-echo "  export PATH=\"$PREFIX/bin:\$PATH\""
+echo "If needed, add $BINDIR to PATH."

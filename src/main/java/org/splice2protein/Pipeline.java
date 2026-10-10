@@ -1,0 +1,505 @@
+package org.splice2protein;
+
+import org.splice2protein.expression.SalmonExpressionIndex;
+import org.splice2protein.expression.SampleSheetEntry;
+import org.splice2protein.io.*;
+import org.splice2protein.input.*;
+import org.splice2protein.model.*;
+import org.splice2protein.pipeline.*;
+import org.splice2protein.priority.TranscriptPrioritizer;
+import org.splice2protein.priority.TranscriptPrioritizer.RankedTranscript;
+import org.splice2protein.structure.StructurePrepWriter;
+
+import java.nio.file.*;
+import java.util.*;
+
+public class Pipeline {
+
+    private final Path gtf;
+    private final Path fastaPath;
+    private final Path inputPath;
+    private final Path outDir;
+    private final double fdrCutoff;
+    private final double dpsiCutoff;
+    private final Path interpro;
+    private final Main.InputFormat format;
+    private final Main.CountMode countMode;
+    private final Main.TranscriptPriorityMode transcriptPriorityMode;
+    private final Path sampleSheet;
+    private final Path salmonDir;
+    private final double minimumTpm;
+    private final int minimumReplicates;
+    private final boolean structurePrep;
+    private final Main.StructureFormat structureFormat;
+    private final int structureMinAa;
+    private final boolean structureIncludeNmd;
+    private final String comparisonName;
+    private final Main.SuppaPvalueMode suppaPvalueMode;
+
+    public Pipeline(
+            Path gtf,
+            Path fastaPath,
+            Path inputPath,
+            Path outDir,
+            double fdrCutoff,
+            double dpsiCutoff,
+            Path interpro,
+            Main.InputFormat format,
+            Main.CountMode countMode,
+            Main.TranscriptPriorityMode transcriptPriorityMode,
+            Path sampleSheet,
+            Path salmonDir,
+            double minimumTpm,
+            int minimumReplicates,
+            boolean structurePrep,
+            Main.StructureFormat structureFormat,
+            int structureMinAa,
+            boolean structureIncludeNmd,
+            String comparisonName,
+            Main.SuppaPvalueMode suppaPvalueMode
+    ) {
+        this.gtf = gtf;
+        this.fastaPath = fastaPath;
+        this.inputPath = inputPath;
+        this.outDir = outDir;
+        this.fdrCutoff = fdrCutoff;
+        this.dpsiCutoff = dpsiCutoff;
+        this.interpro = interpro;
+        this.format = format;
+        this.countMode = countMode;
+        this.transcriptPriorityMode = transcriptPriorityMode;
+        this.sampleSheet = sampleSheet;
+        this.salmonDir = salmonDir;
+        this.minimumTpm = minimumTpm;
+        this.minimumReplicates = minimumReplicates;
+        this.structurePrep = structurePrep;
+        this.structureFormat = structureFormat;
+        this.structureMinAa = structureMinAa;
+        this.structureIncludeNmd = structureIncludeNmd;
+        this.comparisonName = comparisonName == null ? "" : comparisonName.trim();
+        this.suppaPvalueMode = suppaPvalueMode;
+    }
+
+    public void run() throws Exception {
+        Files.createDirectories(outDir);
+
+        System.err.println("splice2protein " + Main.VERSION);
+        System.err.println("loading gtf: " + gtf);
+
+        Map<String,TranscriptModel> transcripts = GtfParser.parse(gtf);
+        Map<String,List<String>> geneIndex = GtfParser.indexGeneToTranscripts(transcripts);
+
+        System.err.println("transcripts loaded: " + transcripts.size());
+        System.err.println("gene/transcript lookup keys: " + geneIndex.size());
+
+        SpliceEventInputAdapter inputAdapter = switch (format) {
+            case rmats -> new RmatsInputAdapter(countMode);
+            case leafcutter -> new LeafCutterInputAdapter(transcripts, comparisonName);
+            case suppa2 -> new Suppa2InputAdapter(transcripts, suppaPvalueMode);
+            case generic -> new GenericTsvInputAdapter();
+        };
+
+        System.err.println("input format: " + format.name().toLowerCase(Locale.ROOT) + " (" + inputAdapter.name().toLowerCase(Locale.ROOT) + ")");
+
+        List<SpliceEvent> events = inputAdapter.read(
+                inputPath,
+                fdrCutoff,
+                dpsiCutoff
+        );
+
+        System.err.println("significant splicing events loaded: " + events.size());
+        inputAdapter.writeDiagnostics(outDir);
+        System.err.println("transcript priority mode: " + transcriptPriorityMode.name().toLowerCase(Locale.ROOT));
+
+        SalmonExpressionIndex expressionIndex = null;
+
+        if (sampleSheet != null) {
+            System.err.println("loading expression sample sheet: " + sampleSheet);
+
+            List<SampleSheetEntry> entries = SampleSheetParser.read(sampleSheet, salmonDir);
+            expressionIndex = new SalmonExpressionIndex(
+                    entries,
+                    minimumTpm,
+                    minimumReplicates
+            );
+
+            validateExpressionComparisons(events, expressionIndex);
+
+            System.err.println("expression comparisons configured: " + expressionIndex.comparisons().size());
+            System.err.println("expression support: mean tpm >= " + minimumTpm
+                    + " and >= " + minimumReplicates
+                    + " replicate(s) at that TPM in at least one group");
+        } else {
+            System.err.println("expression-aware ranking: disabled (no --sample-sheet)");
+        }
+
+        Map<String,String> metadata = new LinkedHashMap<>();
+        metadata.put("splice2protein_version", Main.VERSION);
+        metadata.put("transcript_priority_mode", transcriptPriorityMode.name().toLowerCase(Locale.ROOT));
+        metadata.put("input_format", format.name().toLowerCase(Locale.ROOT));
+        metadata.put("count_mode", format == Main.InputFormat.rmats ? countMode.name().toLowerCase(Locale.ROOT) : "na");
+        metadata.put("minimum_tpm", Double.toString(minimumTpm));
+        metadata.put("minimum_replicates", Integer.toString(minimumReplicates));
+        metadata.put("sample_sheet", sampleSheet == null ? "" : sampleSheet.toString());
+        metadata.put("gtf", gtf.toString());
+        metadata.put("fasta", fastaPath.toString());
+        metadata.put("input", inputPath.toString());
+        metadata.put("comparison_name", comparisonName);
+        metadata.put("suppa_pvalue_mode", suppaPvalueMode.name().toLowerCase(Locale.ROOT));
+        metadata.put("structure_prep", Boolean.toString(structurePrep));
+        metadata.put("structure_format", structureFormat.name().toLowerCase(Locale.ROOT));
+        metadata.put("structure_min_aa", Integer.toString(structureMinAa));
+        metadata.put("structure_include_nmd", Boolean.toString(structureIncludeNmd));
+        RunMetadataWriter.write(outDir, metadata);
+
+        try (FastaReference fasta = new FastaReference(fastaPath);
+             OutputWriter writer = new OutputWriter(outDir);
+             StructurePrepWriter structureWriter = structurePrep
+                     ? new StructurePrepWriter(outDir, structureMinAa, structureIncludeNmd, structureFormat)
+                     : null) {
+
+            long eventCount = 0;
+            long resultCount = 0;
+            long failedCount = 0;
+
+            long eventsWithGeneCandidates = 0;
+            long eventsWithoutGeneCandidates = 0;
+            long eventsWithCompatibleTranscripts = 0;
+            long eventsWithoutCompatibleTranscripts = 0;
+            long compatibleTranscriptCount = 0;
+            long priorityRows = 0;
+            long eventsWithSelectedTranscripts = 0;
+            long eventsWithoutSelectedTranscripts = 0;
+            long expressionSupportedSelections = 0;
+
+            int geneWarningCount = 0;
+            int compatibilityWarningCount = 0;
+            int selectionWarningCount = 0;
+
+            for (SpliceEvent event : events) {
+                    eventCount++;
+
+                    try {
+                        List<String> candidateIds = candidateTranscripts(event, geneIndex);
+
+                        if (candidateIds.isEmpty()) {
+                            eventsWithoutGeneCandidates++;
+
+                            if (geneWarningCount < 10) {
+                                System.err.println(
+                                        "no_gene_match"
+                                        + " | comparison=" + event.comparison()
+                                        + " | event=" + event.eventType() + ":" + event.id()
+                                        + " | gene_id=<" + event.geneId() + ">"
+                                        + " | gene_symbol=<" + event.geneSymbol() + ">"
+                                );
+                                geneWarningCount++;
+                            }
+
+                            continue;
+                        }
+
+                        eventsWithGeneCandidates++;
+
+                        List<TranscriptModel> compatible = new ArrayList<>();
+                        for (String txId : candidateIds) {
+                            TranscriptModel tx = transcripts.get(txId);
+                            if (tx != null && IsoformBuilder.compatible(event, tx)) {
+                                compatible.add(tx);
+                            }
+                        }
+
+                        if (compatible.isEmpty()) {
+                            eventsWithoutCompatibleTranscripts++;
+
+                            if (compatibilityWarningCount < 10) {
+                                System.err.println(
+                                        "no_compatible_transcript"
+                                        + " | comparison=" + event.comparison()
+                                        + " | event=" + event.eventType() + ":" + event.id()
+                                        + " | gene=" + event.geneSymbol()
+                                        + " | gene_id=" + event.geneId()
+                                        + " | candidate_transcripts=" + candidateIds.size()
+                                );
+                                compatibilityWarningCount++;
+                            }
+
+                            continue;
+                        }
+
+                        eventsWithCompatibleTranscripts++;
+                        compatibleTranscriptCount += compatible.size();
+
+                        List<RankedTranscript> ranked = TranscriptPrioritizer.rank(
+                                event,
+                                compatible,
+                                expressionIndex,
+                                transcriptPriorityMode,
+                                minimumTpm,
+                                minimumReplicates
+                        );
+
+                        List<TranscriptPriority> selected = new ArrayList<>();
+
+                        for (RankedTranscript rankedTx : ranked) {
+                            TranscriptPriority priority = TranscriptPrioritizer.toPriority(
+                                    event,
+                                    rankedTx,
+                                    transcriptPriorityMode
+                            );
+
+                            writer.writePriority(priority);
+                            priorityRows++;
+
+                            if (priority.selected()) {
+                                selected.add(priority);
+                            }
+                        }
+
+                        if (selected.isEmpty()) {
+                            eventsWithoutSelectedTranscripts++;
+
+                            if (selectionWarningCount < 10) {
+                                System.err.println(
+                                        "no_selected_transcript"
+                                        + " | comparison=" + event.comparison()
+                                        + " | event=" + event.eventType() + ":" + event.id()
+                                        + " | gene=" + event.geneSymbol()
+                                        + " | compatible_transcripts=" + compatible.size()
+                                        + " | priority_mode=" + transcriptPriorityMode.name().toLowerCase(Locale.ROOT)
+                                        + (transcriptPriorityMode == Main.TranscriptPriorityMode.EXPRESSION
+                                            ? " | reason=no compatible transcript passed expression support"
+                                            : "")
+                                );
+                                selectionWarningCount++;
+                            }
+
+                            continue;
+                        }
+
+                        eventsWithSelectedTranscripts++;
+
+                        Map<String,TranscriptModel> compatibleById = new HashMap<>();
+                        for (TranscriptModel tx : compatible) {
+                            compatibleById.put(tx.transcriptId, tx);
+                        }
+
+                        for (TranscriptPriority priority : selected) {
+                            TranscriptModel tx = compatibleById.get(priority.transcriptId());
+                            if (tx == null) continue;
+
+                            ConsequenceResult result = analyze(event, tx, fasta);
+                            writer.write(result, priority);
+                            if (structureWriter != null) {
+                                structureWriter.write(result, priority);
+                            }
+                            resultCount++;
+
+                            if (priority.expression().supported()) {
+                                expressionSupportedSelections++;
+                            }
+                        }
+
+                    } catch (Exception e) {
+                        failedCount++;
+
+                        System.err.println(
+                                "failed"
+                                + " | " + event.comparison()
+                                + " | " + event.eventType()
+                                + " | " + event.id()
+                                + " | " + event.geneSymbol()
+                                + " | " + e.getClass().getSimpleName()
+                                + ": " + e.getMessage()
+                        );
+                    }
+
+                    if (eventCount % 100 == 0) {
+                        System.err.println(
+                                "processed events=" + eventCount
+                                + " results=" + resultCount
+                                + " selected_events=" + eventsWithSelectedTranscripts
+                                + " no_selection=" + eventsWithoutSelectedTranscripts
+                                + " no_gene_match=" + eventsWithoutGeneCandidates
+                                + " no_compatible_tx=" + eventsWithoutCompatibleTranscripts
+                                + " failed=" + failedCount
+                        );
+                    }
+                }
+
+            if (interpro != null && Files.exists(interpro)) {
+                Path domainHits = outDir.resolve("domain_hits.tsv");
+                System.err.println("normalizing interproscan tsv: " + interpro);
+                long domainRows = InterProTsvNormalizer.normalize(interpro, domainHits);
+                System.err.println("interproscan domain rows written: " + domainRows);
+            }
+
+            System.err.println();
+            System.err.println("done.");
+            System.err.println("events processed: " + eventCount);
+            System.err.println("events with gene candidates: " + eventsWithGeneCandidates);
+            System.err.println("events without gene candidates: " + eventsWithoutGeneCandidates);
+            System.err.println("events with compatible transcripts: " + eventsWithCompatibleTranscripts);
+            System.err.println("events without compatible transcripts: " + eventsWithoutCompatibleTranscripts);
+            System.err.println("compatible transcript candidates: " + compatibleTranscriptCount);
+            System.err.println("transcript-prioritization rows: " + priorityRows);
+            System.err.println("events with selected transcript(s): " + eventsWithSelectedTranscripts);
+            System.err.println("events without selected transcript(s): " + eventsWithoutSelectedTranscripts);
+            System.err.println("selected transcript(s) with expression support: " + expressionSupportedSelections);
+            System.err.println("event-transcript consequence results: " + resultCount);
+            System.err.println("failed events: " + failedCount);
+            if (structureWriter != null) {
+                System.err.println("structure candidate rows: " + structureWriter.candidateCount());
+                System.err.println("structure-ready rows: " + structureWriter.readyCount());
+                System.err.println("structure directory: " + outDir.resolve("structure"));
+            }
+            System.err.println("run metadata: " + outDir.resolve("run_metadata.tsv"));
+
+            if (eventCount > 0 && resultCount == 0) {
+                System.err.println();
+                System.err.println("warning: events were read but no transcript consequences were produced.");
+                System.err.println("check no_gene_match, no_compatible_transcript, and no_selected_transcript diagnostics.");
+            }
+        }
+    }
+
+    private void validateExpressionComparisons(
+            List<SpliceEvent> events,
+            SalmonExpressionIndex expressionIndex
+    ) {
+        Set<String> inputComparisons = new TreeSet<>();
+        for (SpliceEvent event : events) {
+            inputComparisons.add(event.comparison());
+        }
+
+        List<String> missing = inputComparisons.stream()
+                .filter(c -> !expressionIndex.hasComparison(c))
+                .toList();
+
+        if (!missing.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "the expression sample sheet is missing comparison(s): " + String.join(", ", missing)
+            );
+        }
+    }
+
+    private ConsequenceResult analyze(
+            SpliceEvent event,
+            TranscriptModel tx,
+            FastaReference fasta
+    ) {
+        IsoformPair pair = IsoformBuilder.build(event, tx);
+        Integer startGenomic = tx.translationStartGenomic();
+
+        String unresolvedStartStatus = tx.cdsStartNotFound
+                ? "translation_start_unresolved_partial_cds"
+                : "translation_start_unresolved";
+
+        TranslationResult tr1 = Translator.translateIsoform(
+                pair.form1(), startGenomic, tx.strand, fasta, unresolvedStartStatus
+        );
+
+        TranslationResult tr2 = Translator.translateIsoform(
+                pair.form2(), startGenomic, tx.strand, fasta, unresolvedStartStatus
+        );
+
+        int nt1 = IsoformBuilder.ntLength(pair.form1());
+        int nt2 = IsoformBuilder.ntLength(pair.form2());
+        int ntDelta = nt2 - nt1;
+
+        Integer cdsNtDelta = ConsequenceClassifier.codingNtDifference(pair, tx);
+
+        Boolean nmd1 = predictNmdIfAssessable(tx, pair.form1(), tr1);
+        Boolean nmd2 = predictNmdIfAssessable(tx, pair.form2(), tr2);
+
+        String cdsLocation = ConsequenceClassifier.cdsLocation(event, tx);
+
+        ConsequenceClassifier.Comparison cmp =
+                ConsequenceClassifier.compare(tr1, tr2, cdsNtDelta);
+
+        String consequence = ConsequenceClassifier.classify(
+                cdsLocation,
+                tr1,
+                tr2,
+                cmp,
+                nmd1,
+                nmd2,
+                tx.cdsStartComplete(),
+                tx.cdsEndComplete()
+        );
+
+        return new ConsequenceResult(
+                event.comparison(),
+                event.eventType(),
+                event.id(),
+                event.geneId() == null || event.geneId().isBlank() ? tx.geneId : event.geneId(),
+                event.geneSymbol() == null || event.geneSymbol().isBlank() ? tx.geneName : event.geneSymbol(),
+                tx.transcriptId,
+                tx.transcriptType,
+                tx.strand,
+                event.fdr(),
+                event.dpsi(),
+                cdsLocation,
+                pair.form1Name(),
+                pair.form2Name(),
+                nt1,
+                nt2,
+                ntDelta,
+                cdsNtDelta,
+                tr1.status(),
+                tr2.status(),
+                tr1.proteinLength(),
+                tr2.proteinLength(),
+                tr1.stopAa(),
+                tr2.stopAa(),
+                nmd1,
+                nmd2,
+                cmp.proteinSequenceChanged(),
+                cmp.firstAaDifference(),
+                cmp.proteinLengthDifference(),
+                cmp.framePreservedByLength(),
+                consequence,
+                ConsequenceClassifier.severity(consequence),
+                tr1.protein(),
+                tr2.protein()
+        );
+    }
+
+    private static Boolean predictNmdIfAssessable(
+            TranscriptModel tx,
+            List<GenomicInterval> exons,
+            TranslationResult translation
+    ) {
+        if (!tx.nmdAssessable()) return null;
+        if (translation.startCdna() == null || translation.stopAa() == null) return null;
+
+        return NmdPredictor.predict(
+                exons,
+                translation.startCdna(),
+                translation.stopAa(),
+                50
+        );
+    }
+
+    private static List<String> candidateTranscripts(
+            SpliceEvent e,
+            Map<String,List<String>> geneIndex
+    ) {
+        String gid = GtfParser.stripVersion(e.geneId());
+
+        List<String> ids =
+                gid == null || gid.isBlank()
+                        ? null
+                        : geneIndex.get(gid);
+
+        if ((ids == null || ids.isEmpty())
+                && e.geneSymbol() != null
+                && !e.geneSymbol().isBlank()) {
+
+            ids = geneIndex.get("SYMBOL:" + e.geneSymbol().trim());
+        }
+
+        return ids == null ? List.of() : ids;
+    }
+
+}

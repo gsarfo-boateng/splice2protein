@@ -1,30 +1,33 @@
 # Changelog
 
-## 1.1.0
+## 1.2.1
 
-### Added
+- Removed picocli runtime dependency.
+- Removed HTSJDK runtime dependency and added a local `.fai`-based FASTA reader.
+- Removed SQLite JDBC and SLF4J runtime dependencies from the core program.
+- Added `run_metadata.tsv` as a portable run record.
+- `--interpro` now normalizes InterProScan output to `domain_hits.tsv` instead of importing it into SQLite.
+- Added JDK-only `build.sh` and Windows `build.ps1` build scripts.
+- Kept the output JAR name stable as `splice2protein.jar`.
+- Kept automatic citation printing after successful runs.
+- Added `--citation` to print the standalone software citation and exit, matching the APAURA command-line workflow.
 
-- Salmon expression-aware transcript prioritization inside the Java pipeline.
-- `--sample-sheet` and optional `--salmon-dir`.
-- `--transcript-priority ALL|PRIMARY|EXPRESSION|ANNOTATION|TOP3`.
-- `--min-tpm` and `--min-replicates` expression-support thresholds.
-- GTF parsing for MANE Select, MANE Plus Clinical, APPRIS principal,
-  Ensembl canonical, and GENCODE basic tags.
-- `transcript_prioritization.tsv` audit table containing every compatible transcript.
-- Priority/expression columns in `splice_protein_consequences.tsv`.
-- SQLite `transcript_prioritization` and `run_metadata` tables.
-- Automatic clearing of run-specific SQLite tables at the start of a new run so stale
-  rows from an older transcript-selection mode cannot remain in the database.
+## 1.2.0
 
-### Changed
+- Added caller-independent generic TSV input.
+- Added input-adapter architecture for rMATS and generic events.
 
-- Transcript IDs from Salmon are normalized for common GENCODE pipe-delimited headers
-  and numeric version suffixes before GTF matching.
-- In expression-aware ranking, expression support is considered before expression tier,
-  replicate support, TPM, and annotation tags.
+## 1.2.1 current development update
 
-## 1.0.1
-
-- Fixed quoted rMATS GeneID matching to GTF genes.
-- Added JC/JCEC count mode and `AUTO` de-duplication.
-- Added event-to-transcript mapping diagnostics.
+- preserved gtf cds phase and incomplete-cds annotations during transcript modeling
+- prevented confident nmd calls when translation boundaries are unresolved
+- added cds completeness and transcript-support-aware prioritization
+- changed splice2protein-generated table headers, categories, statuses, severity labels, and console summaries to lowercase while preserving source identifiers and protein sequences
+- added optional plotting through the bundled `scripts/plot_splice2protein.R` companion with svg, pdf, png, html, or all output modes
+- added `--structure-prep` for structure candidate selection, fasta export, and alphafold 3 json preparation
+- added optional alphafold 3 confidence import through `--alphafold-results`
+- restored canonical uppercase event labels `SE`, `MXE`, `RI`, `A3SS`, and `A5SS` while retaining lowercase generated consequence/status vocabulary
+- added native SUPPA2 local-event `.dpsi` input with per-comparison Benjamini-Hochberg adjustment
+- added conservative annotation-aware LeafCutter projection for unambiguous `SE`, `A3SS`, and `A5SS` topologies with an audit table for unresolved clusters
+- added built-in `splice2protein`, `okabe_ito`, and `viridis` plot palettes plus user-defined hexadecimal colors
+- retained version 1.2.1
