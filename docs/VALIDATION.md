@@ -470,3 +470,73 @@ interpretation, and protein translation on real GENCODE transcript structures.
 This validation does not by itself establish the biological correctness of every
 splice-altered isoform produced from real differential-splicing datasets. Validation of
 real observed alternative-splicing events is maintained as a separate next-stage test.
+
+## Real observed rMATS event validation
+
+A fourth validation layer tests Splice2Protein against real experimentally observed
+alternative-splicing events.
+
+The current benchmark uses the Human Lymphoid `MEC1_EV_vs_U1A3C` rMATS JCEC
+comparison with fixed significance criteria:
+
+- FDR <= 0.05
+- absolute IncLevelDifference >= 0.10
+
+The validation suite is maintained under:
+
+`validation/real_rmats_events/`
+
+Run:
+
+`bash validation/real_rmats_events/run.sh`
+
+A deterministic panel of 30 clean coding events was selected:
+
+| Event type | Events |
+|---|---:|
+| SE | 10 |
+| A5SS | 5 |
+| A3SS | 5 |
+| MXE | 5 |
+| RI | 5 |
+| **Total** | **30** |
+
+Each selected event was required to map cleanly to a complete GENCODE v49
+protein-coding transcript. The native transcript was independently reconstructed from
+GRCh38 and required to reproduce the official GENCODE protein before the event was
+accepted into the truth set.
+
+For each event, both splice forms were then reconstructed independently from the raw
+rMATS coordinates, GENCODE transcript structure, and GRCh38 genomic sequence.
+
+Splice2Protein was run separately through its native rMATS JCEC adapter using the same
+30 raw event rows.
+
+Current result:
+
+**30 of 30 real rMATS events matched the independently reconstructed truth set.**
+
+Exact agreement was obtained for:
+
+- 10/10 SE events;
+- 5/5 A5SS events;
+- 5/5 A3SS events;
+- 5/5 MXE events;
+- 5/5 RI events.
+
+Both reconstructed protein sequences and predicted consequence classifications matched
+for every tested event.
+
+The independently derived consequence set contained:
+
+- 12 `in_frame_deletion` events;
+- 3 `in_frame_insertion` events;
+- 15 `predicted_nmd` events.
+
+This layer directly validates the rMATS JCEC input adapter, event-coordinate
+interpretation, real-transcript splice-form reconstruction, protein translation, coding
+length differences, frame assessment, NMD prediction, and final consequence
+classification on experimentally observed splicing calls.
+
+The result remains a curated benchmark rather than exhaustive validation of every
+possible real-world annotation or event configuration.
