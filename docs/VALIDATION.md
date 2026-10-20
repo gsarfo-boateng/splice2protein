@@ -310,3 +310,50 @@ Passing the regression suite establishes that the tested software paths behave a
 It does not establish that a predicted splice-derived protein is produced in vivo.
 
 Orthogonal biological validation can include long-read RNA sequencing, Ribo-seq, proteomics, targeted mass spectrometry, Western blotting, isoform-specific assays, or experimental structural measurements.
+
+## All-event-type synthetic truth-set validation
+
+Splice2Protein includes an additional synthetic biological truth set under:
+
+`validation/all_event_types/`
+
+Run:
+
+`bash validation/all_event_types/run.sh`
+
+The truth set validates all five canonical event classes on both transcript strands:
+
+| Event class | `+` strand | `-` strand |
+|---|---:|---:|
+| SE | pass | pass |
+| A5SS | pass | pass |
+| A3SS | pass | pass |
+| MXE | pass | pass |
+| RI | pass | pass |
+
+The fixtures use independently defined expected transcript and protein sequences rather
+than deriving expected outputs from the Splice2Protein implementation.
+
+The validator checks exact event and strand identity, splice-form names, transcript
+nucleotide lengths, coding-nucleotide differences, frame preservation, translation
+status, protein lengths, protein FASTA sequences, consequence classifications,
+consequence severity, transcript selection, CDS completeness, CDS phase-chain
+consistency, and absence of failed events.
+
+Current expected consequences are:
+
+- SE: `in_frame_deletion`, -9 nt
+- A5SS: `in_frame_deletion`, -3 nt
+- A3SS: `in_frame_deletion`, -3 nt
+- MXE: `in_frame_insertion`, +3 nt
+- RI: `in_frame_insertion`, +6 nt
+
+Each result is tested independently on both `+` and `-` strands.
+
+This first truth-set layer primarily validates event geometry, strand orientation,
+isoform reconstruction, translation, coding-length differences, and in-frame
+consequence classification.
+
+It does not yet constitute exhaustive validation of frameshift, NMD, start-codon,
+stop-loss, UTR-only, or other boundary-condition behavior. Those cases form the
+next-stage validation layer.
