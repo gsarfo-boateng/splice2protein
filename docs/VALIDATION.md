@@ -357,3 +357,53 @@ consequence classification.
 It does not yet constitute exhaustive validation of frameshift, NMD, start-codon,
 stop-loss, UTR-only, or other boundary-condition behavior. Those cases form the
 next-stage validation layer.
+
+## Consequence-classification edge-case truth set
+
+A second synthetic truth set is maintained under:
+
+`validation/consequence_edge_cases/`
+
+Run:
+
+`bash validation/consequence_edge_cases/run.sh`
+
+This suite complements the all-event-type geometry truth set by testing consequence
+classification and classifier precedence.
+
+Current validated cases include:
+
+| Case | Expected consequence |
+|---|---|
+| frameshift | `frameshift` |
+| premature stop meeting NMD rule | `predicted_nmd` |
+| start-codon removal | `start_codon_disruption` |
+| stop-codon removal | `possible_stop_loss_or_extended_orf` |
+| 5' UTR event, `+` strand | `utr_only` |
+| 5' UTR event, `-` strand | `utr_only` |
+| 3' UTR event, `+` strand | `utr_only` |
+| 3' UTR event, `-` strand | `utr_only` |
+| splice change without protein alteration | `no_predicted_protein_change` |
+| partial 5' CDS | `in_frame_deletion` |
+| partial 3' CDS | `in_frame_deletion` |
+| partial CDS at both ends | `in_frame_deletion` |
+| equal-length coding replacement | `in_frame_sequence_change` |
+
+The validation checks exact expected output fields and independently specified protein
+sequences where translation is assessable.
+
+The suite also verifies important classification precedence rules:
+
+- predicted NMD takes precedence over a generic frameshift label when the reconstructed
+  premature termination codon satisfies the implemented NMD criterion;
+- partial-CDS events are classified from the locally resolvable coding change rather
+  than being overinterpreted as stop-loss events;
+- UTR location takes precedence over downstream protein-change classification.
+
+Together with `validation/all_event_types/`, the synthetic validation suite now tests
+both canonical splice-event reconstruction and major protein-consequence
+classification paths.
+
+These synthetic tests do not replace validation against real annotated transcripts,
+known reference proteins, experimentally supported isoforms, or independent biological
+datasets.
