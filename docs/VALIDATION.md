@@ -407,3 +407,29 @@ classification paths.
 These synthetic tests do not replace validation against real annotated transcripts,
 known reference proteins, experimentally supported isoforms, or independent biological
 datasets.
+
+## Consequence-classification edge-case truth set
+
+A second synthetic truth set is maintained under:
+
+`validation/consequence_edge_cases/`
+
+Run:
+
+`bash validation/consequence_edge_cases/run.sh`
+
+This suite complements the all-event-type geometry truth set by testing consequence
+classification and classifier precedence.
+
+Current validated cases include frameshift, predicted NMD, start-codon disruption,
+stop loss / extended ORF, 5' and 3' UTR events on both strands, no predicted protein
+change, partial 5' CDS, partial 3' CDS, partial CDS at both ends, and equal-length
+in-frame sequence replacement.
+
+Together with `validation/all_event_types/`, the synthetic validation suite now tests
+both canonical splice-event reconstruction and major protein-consequence
+classification paths.
+
+These synthetic tests do not replace validation against real annotated transcripts,
+known reference proteins, experimentally supported isoforms, or independent biological
+datasets.
