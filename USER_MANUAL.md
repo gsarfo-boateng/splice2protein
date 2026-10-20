@@ -1,67 +1,175 @@
 # Splice2Protein 1.2.1 user manual
 
-## What the program does
+## 1. Overview
 
-Splice2Protein predicts transcript and protein consequences from differential alternative-splicing events. It supports native rMATS input and a caller-independent generic TSV format.
+Splice2Protein is a Java command-line program that connects differential alternative-splicing events to predicted transcript and protein consequences.
 
-The main steps are:
+The analysis workflow is:
 
-1. read significant splicing events;
-2. find compatible transcripts in a matching GTF;
-3. optionally rank transcripts with Salmon abundance and annotation evidence;
-4. reconstruct the alternative transcript forms;
-5. extract sequence from the indexed reference FASTA;
-6. translate the reconstructed forms;
-7. classify the predicted consequence;
-8. write tabular results and predicted protein sequences.
+1. read and filter alternative-splicing events;
+2. map each event to compatible annotated transcripts;
+3. optionally prioritize transcripts with annotation and Salmon abundance evidence;
+4. reconstruct the competing transcript forms;
+5. extract sequence from an indexed reference FASTA;
+6. translate reconstructed coding sequence when translation boundaries are sufficiently resolved;
+7. classify the predicted protein consequence;
+8. write auditable transcript-, protein-, plotting-, annotation-, and optional structure-preparation outputs.
 
-## Requirements
+Splice2Protein predicts consequences from RNA-level splicing evidence. A predicted alternative protein is a hypothesis; it is not proof that the protein is translated, stable, localized, or functional.
 
-Runtime:
+## 2. Version and runtime requirements
 
-- Java 17 or newer.
-
-Reference files:
-
-- transcript annotation GTF;
-- reference genome FASTA;
-- matching FASTA index (`reference.fa.fai`).
-
-No external Java libraries are required at runtime.
-
-## Build
-
-JDK-only build:
-
-```bash
-./build.sh
-```
-
-Output:
+Current program version:
 
 ```text
-target/splice2protein.jar
+1.2.1
 ```
 
-Maven can also be used:
+Core runtime requirements:
+
+- Java 17 or newer;
+- transcript annotation GTF;
+- matching reference genome FASTA;
+- matching FASTA index (`.fai`).
+
+The v1.2.1 core has no third-party Java runtime-library dependency.
+
+Optional plotting requires:
+
+- `Rscript`;
+- R packages `ggplot2`, `readr`, and `dplyr`.
+
+Optional expression-aware transcript prioritization uses Salmon `quant.sf` files supplied by the user.
+
+AlphaFold is external. Splice2Protein does not install or execute AlphaFold. It prepares selected protein sequences/AlphaFold 3 JSON jobs and can import selected AlphaFold 3 confidence outputs afterward.
+
+## 3. Build
+
+### Maven
 
 ```bash
 mvn clean package
 ```
 
-## Help
+### JDK-only build
 
 ```bash
-java -jar target/splice2protein.jar --help
+./build.sh
 ```
 
-## rMATS example
+Both create:
+
+```text
+target/splice2protein.jar
+```
+
+Confirm the version:
 
 ```bash
-java -jar target/splice2protein.jar --input /path/to/rmats/comparison --gtf /path/to/annotation.gtf --fasta /path/to/genome.fa --format rmats --count-mode JCEC --fdr 0.05 --dpsi 0.10 --out protein_consequences
+java -jar target/splice2protein.jar --version
 ```
 
-Supported rMATS event classes:
+Expected:
+
+```text
+splice2protein 1.2.1
+```
+
+Run the bundled regression suite:
+
+```bash
+./smoke_test.sh
+```
+
+## 4. Installation
+
+A user-local installation can be created with:
+
+```bash
+bash install.sh
+```
+
+The default prefix is:
+
+```text
+$HOME/.local
+```
+
+The installer writes:
+
+```text
+$HOME/.local/bin/splice2protein
+$HOME/.local/lib/splice2protein/splice2protein.jar
+```
+
+If necessary:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Then:
+
+```bash
+splice2protein --help
+```
+
+## 5. Basic command
+
+```bash
+java -jar target/splice2protein.jar \
+  --input /path/to/input \
+  --gtf /path/to/annotation.gtf \
+  --fasta /path/to/genome.fa \
+  --out results
+```
+
+Required options:
+
+| Option | Meaning |
+|---|---|
+| `-i`, `--input` | Caller-specific result file or directory |
+| `--gtf` | Transcript annotation GTF |
+| `--fasta` | Reference genome FASTA |
+| `--out` | Output directory |
+
+Core filtering defaults:
+
+| Option | Default | Meaning |
+|---|---:|---|
+| `--fdr` | `0.05` | Maximum adjusted significance value |
+| `--dpsi` | `0.10` | Minimum absolute delta PSI/effect size |
+
+## 6. Supported input formats
+
+The `--format` option accepts:
+
+```text
+rmats
+leafcutter
+suppa2
+generic
+```
+
+The default is `rmats`.
+
+### 6.1 rMATS
+
+Example:
+
+```bash
+splice2protein \
+  --format rmats \
+  --input /path/to/rmats/comparison \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --count-mode jcec \
+  --fdr 0.05 \
+  --dpsi 0.10 \
+  --out results
+```
+
+Supported canonical event classes:
 
 ```text
 SE
@@ -71,60 +179,276 @@ MXE
 RI
 ```
 
-Count-table modes:
+rMATS count modes:
 
 ```text
-AUTO
-JCEC
-JC
-BOTH
+auto
+jcec
+jc
+both
 ```
 
-`AUTO` prefers JCEC if both JCEC and JC tables are present for the same event class.
+`auto` prefers JCEC when both JCEC and JC tables are available for the same event class.
 
-## Expression-aware transcript prioritization
+### 6.2 SUPPA2
+
+Splice2Protein accepts SUPPA2 local-event `.dpsi` input.
+
+Example:
 
 ```bash
-java -jar target/splice2protein.jar --input /path/to/rmats/comparison --gtf /path/to/annotation.gtf --fasta /path/to/genome.fa --format rmats --count-mode JCEC --sample-sheet samples.tsv --salmon-dir /path/to/salmon --transcript-priority EXPRESSION --min-tpm 1 --min-replicates 2 --fdr 0.05 --dpsi 0.10 --out protein_consequences
+splice2protein \
+  --format suppa2 \
+  --input comparison.dpsi \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --out results
 ```
 
-Sample-sheet format:
+Supported local-event classes:
 
 ```text
-comparison	group	sample
-A_vs_B	group1	A_1
-A_vs_B	group1	A_2
-A_vs_B	group2	B_1
-A_vs_B	group2	B_2
+SE
+A5SS
+A3SS
+MXE
+RI
 ```
 
-When `--salmon-dir` is supplied, each sample is resolved as:
+By default, supplied SUPPA2 p-values are Benjamini-Hochberg adjusted per comparison before the `--fdr` filter is applied.
+
+Use:
+
+```bash
+--suppa-pvalue-mode as_is
+```
+
+when the values supplied to Splice2Protein are already adjusted.
+
+Projection diagnostics are written to:
+
+```text
+suppa2_projection.tsv
+```
+
+SUPPA2 `AF` and `AL` event classes are not projected by the current consequence model.
+
+### 6.3 LeafCutter
+
+LeafCutter is junction/intron-centric rather than exon-event-centric. Splice2Protein therefore performs conservative GTF-aware projection.
+
+Example:
+
+```bash
+splice2protein \
+  --format leafcutter \
+  --input /path/to/leafcutter/results \
+  --comparison-name A_vs_B \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --out results
+```
+
+Recognized paired files use:
+
+```text
+*_cluster_significance.txt
+*_effect_sizes.txt
+```
+
+Splice2Protein projects only annotation-resolvable:
+
+```text
+SE
+A3SS
+A5SS
+```
+
+It does not infer retained introns from junction-only LeafCutter data and does not guess unresolved/complex event topologies.
+
+Projection diagnostics are written to:
+
+```text
+leafcutter_projection.tsv
+```
+
+Filesystem metadata such as macOS `._*` sidecar files is ignored during LeafCutter discovery.
+
+### 6.4 Generic Splice2Protein TSV
+
+The caller-independent generic format is selected with:
+
+```bash
+--format generic
+```
+
+Example:
+
+```bash
+splice2protein \
+  --format generic \
+  --input events.s2p.tsv \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --out results
+```
+
+Generic event coordinates are 1-based and inclusive.
+
+See:
+
+```text
+GENERIC_INPUT_FORMAT.md
+```
+
+for required columns and event-specific coordinate fields.
+
+The generic adapter is the interchange path for callers that do not have a native adapter, provided their event geometry can be converted to `SE`, `A5SS`, `A3SS`, `MXE`, or `RI`.
+
+## 7. Reference compatibility
+
+The input event coordinates, GTF, FASTA, and FASTA index must refer to the same genome assembly and compatible annotation coordinate system.
+
+Check for common problems such as:
+
+```text
+chr1 versus 1
+GRCh37/hg19 versus GRCh38
+different GENCODE/Ensembl annotation releases
+```
+
+Do not silently reinterpret coordinates across assemblies.
+
+## 8. Transcript prioritization
+
+One splicing event can be compatible with multiple annotated transcripts. Splice2Protein retains compatible candidates in an audit table and can restrict protein reconstruction to selected transcript models.
+
+Modes:
+
+```text
+all
+primary
+expression
+annotation
+top3
+```
+
+### `all`
+
+Analyze every compatible transcript.
+
+### `primary`
+
+Analyze the highest-ranked transcript. Expression evidence is used when available; if no candidate passes expression support, the best unsupported candidate can still be selected.
+
+### `expression`
+
+Analyze the highest-ranked expression-supported transcript. This mode requires:
+
+```text
+--sample-sheet
+```
+
+and normally:
+
+```text
+--salmon-dir
+```
+
+or explicit quantification paths in the sample sheet.
+
+### `annotation`
+
+Select one transcript using annotation evidence without requiring Salmon expression.
+
+### `top3`
+
+Analyze the three highest-ranked compatible transcripts.
+
+Expression-aware example:
+
+```bash
+splice2protein \
+  --format rmats \
+  --input /path/to/rmats \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --sample-sheet samples.tsv \
+  --salmon-dir /path/to/salmon \
+  --transcript-priority expression \
+  --min-tpm 1 \
+  --min-replicates 2 \
+  --out results
+```
+
+Sample-sheet core columns:
+
+```text
+comparison
+group
+sample
+```
+
+When `--salmon-dir` is used, quantification is resolved as:
 
 ```text
 <salmon-dir>/<sample>/quant.sf
 ```
 
-Transcript-priority modes:
+See `TRANSCRIPT_PRIORITIZATION.md` for the ranking rules and audit columns.
+
+## 9. GTF phase and partial-CDS handling
+
+Splice2Protein preserves GTF CDS phase and recognizes incomplete-CDS/transcript tags including:
 
 ```text
-ALL
-PRIMARY
-EXPRESSION
-ANNOTATION
-TOP3
+cds_start_NF
+cds_end_NF
+mRNA_start_NF
+mRNA_end_NF
 ```
 
-## Generic input
+Partial CDS models can still support local splice-effect classification when the local frame consequence is resolvable.
 
-```bash
-java -jar target/splice2protein.jar --format generic --input events.s2p.tsv --gtf annotation.gtf --fasta genome.fa --out protein_consequences
+However, unresolved translation boundaries are not forced into confident full-protein or NMD predictions.
+
+Relevant output fields include CDS completeness, translation confidence, NMD assessability, first CDS phase, and CDS phase-chain consistency.
+
+## 10. Predicted consequence categories
+
+Current generated consequence vocabulary includes categories such as:
+
+```text
+noncoding_transcript
+utr_only
+no_predicted_protein_change
+in_frame_deletion
+in_frame_insertion
+in_frame_sequence_change
+altered_protein_sequence
+frameshift
+start_codon_disruption
+possible_stop_loss_or_extended_orf
+predicted_nmd
 ```
 
-Generic input uses 1-based inclusive coordinates. See `GENERIC_INPUT_FORMAT.md` for event-specific columns.
+Generated status/severity vocabulary is lowercase.
 
-## Outputs
+Canonical event labels remain uppercase:
 
-A normal run produces:
+```text
+SE
+MXE
+RI
+A3SS
+A5SS
+```
+
+Source biological identifiers and protein sequences retain their original/canonical case.
+
+## 11. Core outputs
+
+A normal run writes:
 
 ```text
 splice_protein_consequences.tsv
@@ -133,54 +457,317 @@ predicted_proteins.fasta
 run_metadata.tsv
 ```
 
-`splice_protein_consequences.tsv` contains the selected transcript-level consequence predictions.
+### `splice_protein_consequences.tsv`
 
-`transcript_prioritization.tsv` retains all compatible transcript candidates, their ranks, expression evidence, annotation flags, and selection status.
+Selected event-transcript consequence predictions, including event identity, transcript identity, filtering values, reconstructed protein properties, consequence class, severity, CDS/translation-confidence information, and NMD-related fields.
 
-`predicted_proteins.fasta` contains reconstructed protein sequences for downstream analyses.
+### `transcript_prioritization.tsv`
 
-`run_metadata.tsv` records the software version, input format, transcript-priority mode, reference paths, thresholds, and sample-sheet path.
+Audit table of structurally compatible transcript candidates, rankings, annotation evidence, optional expression evidence, and selection status.
 
-## InterProScan input
+### `predicted_proteins.fasta`
 
-If an InterProScan TSV is supplied with:
+Reconstructed protein sequences when protein translation is sufficiently supported.
+
+### `run_metadata.tsv`
+
+Portable record of the run configuration, including version, input mode, thresholds, reference paths, and transcript-prioritization settings.
+
+Caller-specific diagnostic tables can also be produced, including:
+
+```text
+suppa2_projection.tsv
+leafcutter_projection.tsv
+```
+
+## 12. InterProScan normalization
+
+If an InterProScan TSV is supplied:
 
 ```bash
 --interpro interpro_results.tsv
 ```
 
-Splice2Protein writes a normalized:
+Splice2Protein normalizes it to:
 
 ```text
 domain_hits.tsv
 ```
 
-No database driver is needed.
+Splice2Protein v1.2.1 does not require SQLite for this step.
 
-## FASTA indexing
+## 13. Plotting
 
-Splice2Protein reads `.fai` files directly. If an index does not already exist, it can be created once with:
+Plotting can run automatically after analysis:
+
+```bash
+--plot-format svg
+--plot-format pdf
+--plot-format png
+--plot-format html
+--plot-format all
+```
+
+Example:
+
+```bash
+splice2protein \
+  --input /path/to/rmats \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --out results \
+  --plot-format all
+```
+
+Available palettes:
+
+```text
+splice2protein
+okabe_ito
+viridis
+custom
+```
+
+Custom colors:
+
+```bash
+--plot-palette custom \
+--plot-colors "#1F77B4,#FF7F0E,#2CA02C,#D62728"
+```
+
+A specific R executable can be supplied with:
+
+```bash
+--rscript /path/to/Rscript
+```
+
+Plots can also be regenerated independently:
+
+```bash
+Rscript scripts/plot_splice2protein.R \
+  --input results \
+  --out results/figures \
+  --format svg
+```
+
+See `docs/PLOTTING.md`.
+
+## 14. Structure-prediction preparation
+
+Splice2Protein does not bundle or execute AlphaFold. Structure functionality is a preparation/import layer around externally run predictions.
+
+Enable candidate preparation with:
+
+```bash
+--structure-prep
+```
+
+Optional controls:
+
+```text
+--structure-format fasta|alphafold3|both
+--structure-min-aa 30
+--structure-include-nmd
+```
+
+Example:
+
+```bash
+splice2protein \
+  --input /path/to/rmats \
+  --gtf annotation.gtf \
+  --fasta genome.fa \
+  --out results \
+  --structure-prep \
+  --structure-format both
+```
+
+Outputs are written under:
+
+```text
+structure/
+├── structure_candidates.tsv
+├── alphafold_sequences.fasta
+└── alphafold3_inputs/
+    └── *.json
+```
+
+Structure readiness excludes candidates that cannot support an appropriate protein comparison, including partial CDS models, unavailable/unchanged protein sequences, noncoding or UTR-only outcomes, and proteins below the minimum length.
+
+Predicted NMD candidates are excluded by default; `--structure-include-nmd` includes them as low-priority candidates.
+
+See `docs/STRUCTURE_PREDICTION.md`.
+
+## 15. AlphaFold 3 confidence import
+
+After external AlphaFold 3 prediction, rerun Splice2Protein with structure preparation and:
+
+```bash
+--alphafold-results /path/to/alphafold_results
+```
+
+`--alphafold-results` requires `--structure-prep` so the structure manifest can be regenerated consistently.
+
+Imported summaries are written to:
+
+```text
+structure/alphafold_summary.tsv
+structure/alphafold_form_comparison.tsv
+```
+
+The importer summarizes confidence-related fields such as:
+
+```text
+ptm
+chain_ptm
+ranking_score
+fraction_disordered
+has_clash
+mean_atom_plddt
+```
+
+The form-comparison output is a confidence comparison. It does not calculate structural RMSD and should not be interpreted as proof of structural disruption.
+
+## 16. FASTA indexing
+
+Splice2Protein reads `.fai` files directly.
+
+If an index is missing, create it before analysis, for example:
 
 ```bash
 samtools faidx genome.fa
 ```
 
-Samtools is not invoked by Splice2Protein during analysis.
+Samtools is not invoked by Splice2Protein during the run.
 
-## Citation
+## 17. Help, version, and citation
 
-Print the software citation at any time with:
+Help:
 
 ```bash
-java -jar target/splice2protein.jar --citation
+splice2protein --help
 ```
 
-The same citation block is printed automatically after a successful run. It is not printed for `--help`, `--version`, or failed analyses.
+Version:
 
-Current software citation:
+```bash
+splice2protein --version
+```
+
+Citation:
+
+```bash
+splice2protein --citation
+```
+
+Current software citation text:
 
 > Boateng-Sarfo G. Splice2Protein: transcript-aware reconstruction and prediction of protein consequences from alternative splicing. Version 1.2.1, 2026.
 
-## Interpretation
+The software citation is also printed automatically after a successful analysis run.
 
-The reported consequences are predictions from transcript structure and sequence. They do not prove translation, protein stability, localization, or function. Orthogonal validation can include long-read RNA sequencing, Ribo-seq, proteomics, or targeted assays.
+Users should additionally cite the upstream methods relevant to their analysis, such as rMATS, LeafCutter, SUPPA2, or Salmon.
+
+## 18. Recommended validation strategy
+
+Before interpreting large datasets:
+
+1. confirm FASTA/GTF/input assembly compatibility;
+2. run one comparison first;
+3. inspect caller projection diagnostics;
+4. inspect transcript-prioritization choices;
+5. manually validate representative event reconstructions;
+6. compare reconstructed proteins against trusted reference translations where appropriate;
+7. scale to the complete dataset only after the checks above succeed.
+
+For development regression testing, see `VALIDATION.md`.
+
+## 19. Troubleshooting
+
+### No recognized events
+
+Check input naming/format and try:
+
+```bash
+splice2protein --help
+```
+
+For troubleshooting only, permissive thresholds can determine whether filtering is the reason no events remain:
+
+```bash
+--fdr 1.0 --dpsi 0.0
+```
+
+Do not use permissive thresholds as final biological criteria unless scientifically justified.
+
+### FASTA lookup failure
+
+Confirm both files exist:
+
+```bash
+ls -lh genome.fa genome.fa.fai
+```
+
+and verify chromosome names match the GTF/input.
+
+### Expression mode produces no protein consequences
+
+Inspect `transcript_prioritization.tsv`. In `expression` mode, events without an expression-supported compatible transcript remain auditable but do not necessarily emit a protein consequence.
+
+### LeafCutter unresolved clusters
+
+Inspect:
+
+```text
+leafcutter_projection.tsv
+```
+
+Unresolved/complex junction patterns are intentionally not guessed.
+
+### SUPPA2 significance interpretation
+
+Confirm whether the supplied p-values are raw or already corrected. The default mode performs BH adjustment; use `--suppa-pvalue-mode as_is` only for values that should not be readjusted.
+
+### Plotting failure
+
+Confirm:
+
+```bash
+Rscript --version
+```
+
+and install/check:
+
+```text
+ggplot2
+readr
+dplyr
+```
+
+### Structure output is empty or candidates are not ready
+
+Inspect:
+
+```text
+structure/structure_candidates.tsv
+```
+
+and the `structure_exclusion_reason` field.
+
+## 20. Scientific interpretation
+
+Splice2Protein reports computational predictions derived from transcript annotation, sequence reconstruction, and splicing evidence.
+
+Predicted frameshifts, NMD-compatible transcripts, altered proteins, domain changes, and AlphaFold confidence differences should be treated as hypotheses.
+
+Orthogonal support may include:
+
+- long-read RNA sequencing;
+- Ribo-seq;
+- proteomics or targeted mass spectrometry;
+- Western blotting;
+- isoform-specific perturbation;
+- experimental structural methods;
+- targeted functional assays.
+
+The strongest biological conclusions should combine Splice2Protein predictions with independent evidence.

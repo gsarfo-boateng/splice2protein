@@ -1,4 +1,4 @@
-# Transcript prioritization in Splice2Protein 1.1.0
+# Transcript prioritization in Splice2Protein 1.2.1
 
 ## Why prioritization is necessary
 

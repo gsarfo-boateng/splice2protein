@@ -10,9 +10,11 @@ The generic adapter allows events from other splicing workflows to be converted
 into one canonical TSV rather than requiring the core consequence engine to know
 how every upstream caller stores coordinates.
 
-This is a **generic interchange format**, not a native parser for SUPPA2, MAJIQ,
-LeafCutter, Whippet, SplAdder, or DEXSeq. Those outputs must first be converted to
-the columns below.
+This is a **generic interchange format** for callers that do not have a native
+Splice2Protein adapter. Splice2Protein 1.2.1 has native adapters for rMATS,
+LeafCutter, and SUPPA2. Other callers such as MAJIQ, Whippet, SplAdder, or DEXSeq
+must be converted to the generic event schema when their event geometry can be
+represented as one of the supported canonical event classes.
 
 ## Coordinate convention
 

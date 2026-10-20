@@ -1,26 +1,312 @@
 # Development validation for Splice2Protein 1.2.1
 
-The dependency-free source tree was checked with the JDK compiler using:
+## Purpose
+
+This document records the automated development checks currently bundled with Splice2Protein 1.2.1 and separates those checks from biological benchmarking.
+
+The regression suite is intended to catch software regressions in input handling, transcript/protein reconstruction wiring, partial-CDS behavior, plotting-script syntax, structure-preparation output, and AlphaFold confidence import.
+
+It is not a substitute for biological validation against trusted annotations or experimental evidence.
+
+## Build validation
+
+The project supports both Maven and a JDK-only build.
+
+### Maven
 
 ```bash
+mvn clean package
+```
+
+Expected artifact:
+
+```text
+target/splice2protein.jar
+```
+
+The Maven build compiles the Java source with Java release 17.
+
+### JDK-only build
+
+```bash
+./build.sh
+```
+
+The JDK-only build compiles with:
+
+```text
 javac --release 17
 ```
 
-The resulting JAR was inspected with `jdeps`; it resolves only to `java.base`.
+and packages the same stable JAR name:
 
-A synthetic smoke test is included as `smoke_test.sh`. The test builds a small indexed FASTA, GTF, and generic SE event, runs the complete pipeline, and checks that the expected output files and automatic citation block are produced.
+```text
+target/splice2protein.jar
+```
+
+The core v1.2.1 runtime is designed without third-party Java runtime-library dependencies.
+
+## Regression suite
 
 Run:
 
 ```bash
-./build.sh
 ./smoke_test.sh
 ```
 
-Expected result:
+The current suite performs the checks below.
+
+### 1. Generic TSV end-to-end smoke test
+
+The test creates a synthetic indexed FASTA, a small GTF, and a generic skipped-exon (`SE`) event.
+
+It verifies generation of:
+
+```text
+splice_protein_consequences.tsv
+transcript_prioritization.tsv
+predicted_proteins.fasta
+run_metadata.tsv
+structure/structure_candidates.tsv
+structure/alphafold_sequences.fasta
+structure/alphafold3_inputs/
+```
+
+It also verifies:
+
+- successful generic-event processing;
+- expected comparison/event identity in the consequence table;
+- automatic citation output after a successful run;
+- standalone `--citation` output;
+- software version text.
+
+Expected message:
 
 ```text
 Smoke test passed.
 ```
 
-This smoke test checks program wiring and the local FASTA reader. It is not a biological benchmark. Release-quality validation should additionally compare reconstructed canonical proteins against trusted reference translations and benchmark event reconstruction across all supported event classes.
+### 2. SUPPA2 input regression test
+
+The suite creates a synthetic SUPPA2 local-event `.dpsi` file and verifies:
+
+```text
+splice_protein_consequences.tsv
+suppa2_projection.tsv
+```
+
+It confirms that the synthetic event is projected as an `SE` event and that the projection diagnostic reports a successful projection.
+
+Expected message:
+
+```text
+SUPPA2 input regression test passed.
+```
+
+### 3. LeafCutter projection regression test
+
+The suite creates synthetic paired LeafCutter files:
+
+```text
+test_cluster_significance.txt
+test_effect_sizes.txt
+```
+
+and verifies annotation-aware projection to a skipped-exon event.
+
+It checks:
+
+```text
+splice_protein_consequences.tsv
+leafcutter_projection.tsv
+```
+
+and verifies the projected event identity/gene annotation.
+
+LeafCutter discovery also ignores filesystem metadata such as macOS `._*` sidecar files so they are not parsed as biological input.
+
+Expected message:
+
+```text
+LeafCutter input regression test passed.
+```
+
+### 4. Partial-CDS / phase-aware regression test
+
+The suite creates a transcript annotated with incomplete CDS/transcript tags and non-zero CDS phases.
+
+It verifies that a local skipped-exon event can still be classified as:
+
+```text
+in_frame_deletion
+```
+
+with:
+
+```text
+cds_nt_length_difference = -135
+frame_preserved_by_length = true
+cds_completeness = partial_cds_both
+translation_confidence = partial_cds_both
+nmd_assessable = false
+transcript_support_level = 5
+protein_id = PROT_PARTIAL
+first_cds_phase = 1
+cds_phase_chain_consistent = true
+```
+
+It also verifies that confident NMD values are not emitted when translation boundaries are unresolved and that an incomplete 5-prime CDS does not produce a full predicted protein FASTA sequence.
+
+Expected message:
+
+```text
+Partial-CDS regression test passed.
+```
+
+### 5. Plotting-script syntax check
+
+When `Rscript` is available, the suite parses:
+
+```text
+scripts/plot_splice2protein.R
+```
+
+to catch R syntax errors.
+
+Expected message:
+
+```text
+plot script syntax test passed.
+```
+
+This is a syntax check, not a visual-regression test and not a test of every output format/palette.
+
+### 6. Version check
+
+The suite verifies:
+
+```bash
+java -jar target/splice2protein.jar --version
+```
+
+returns:
+
+```text
+splice2protein 1.2.1
+```
+
+### 7. AlphaFold 3 confidence-import regression test
+
+The suite constructs synthetic AlphaFold-style result directories for the two splice forms and verifies import to:
+
+```text
+structure/alphafold_summary.tsv
+structure/alphafold_form_comparison.tsv
+```
+
+The synthetic summaries exercise fields including:
+
+```text
+ptm
+chain_ptm
+ranking_score
+fraction_disordered
+has_clash
+atom_plddts / mean_atom_plddt
+```
+
+The form-comparison output is explicitly checked for:
+
+```text
+confidence_comparison_only
+```
+
+to prevent the confidence summary from being represented as a direct structural-disruption measurement.
+
+Expected message:
+
+```text
+alphafold import regression test passed.
+```
+
+## Expected full regression output
+
+A successful current run reports:
+
+```text
+Smoke test passed.
+SUPPA2 input regression test passed.
+LeafCutter input regression test passed.
+Partial-CDS regression test passed.
+plot script syntax test passed.
+alphafold import regression test passed.
+```
+
+The plotting line is conditional on `Rscript` being available.
+
+## What the current automated suite does not yet prove
+
+The current repository does not contain a comprehensive JUnit biological test suite.
+
+The synthetic smoke/regression tests do not yet exhaustively validate:
+
+- every event class (`SE`, `A5SS`, `A3SS`, `MXE`, `RI`) in every adapter;
+- plus- and minus-strand reconstruction for every event type;
+- all rMATS JC/JCEC/AUTO/BOTH combinations;
+- broad chromosome/contig naming edge cases;
+- transcript reconstruction across a large trusted annotation benchmark;
+- exact agreement with canonical reference proteins at scale;
+- NMD prediction against experimental NMD measurements;
+- protein production or protein stability;
+- functional effects;
+- AlphaFold structural similarity/RMSD;
+- plot appearance across every graphics backend.
+
+These remain separate validation tasks.
+
+## Recommended release-quality biological validation
+
+A stronger benchmark should include curated events spanning:
+
+```text
+SE
+A5SS
+A3SS
+MXE
+RI
+```
+
+on both strands and should compare reconstructed transcript/protein consequences against trusted reference annotations.
+
+Recommended checks include:
+
+1. event-coordinate interpretation against the upstream caller;
+2. compatible-transcript mapping against the GTF;
+3. exon ordering and strand handling;
+4. CDS phase/frame propagation;
+5. reconstructed coding sequence;
+6. translated protein sequence versus a trusted reference where applicable;
+7. local in-frame versus frameshift classification;
+8. start/stop disruption behavior;
+9. NMD assessability and heuristic behavior;
+10. consistency across transcript-prioritization modes.
+
+## Real-data validation strategy
+
+For real datasets:
+
+1. run one comparison with standard filtering;
+2. record event counts entering and leaving each processing stage;
+3. inspect mapping/projection diagnostics;
+4. manually validate representative events from every supported class;
+5. compare a subset of reconstructed proteins with GENCODE/Ensembl reference translations;
+6. compare transcript-prioritization modes (`all`, `primary`, `annotation`, `expression`, `top3`) as a sensitivity analysis;
+7. only then scale to the full cohort.
+
+## Scientific interpretation boundary
+
+Passing the regression suite establishes that the tested software paths behave as expected on the synthetic fixtures.
+
+It does not establish that a predicted splice-derived protein is produced in vivo.
+
+Orthogonal biological validation can include long-read RNA sequencing, Ribo-seq, proteomics, targeted mass spectrometry, Western blotting, isoform-specific assays, or experimental structural measurements.
