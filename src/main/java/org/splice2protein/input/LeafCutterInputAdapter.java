@@ -356,6 +356,12 @@ public final class LeafCutterInputAdapter implements SpliceEventInputAdapter {
 
     private static List<FilePair> discover(Path input) throws Exception {
         if (Files.isRegularFile(input)) {
+            if (isFilesystemMetadata(input)) {
+                throw new IllegalArgumentException(
+                        "LeafCutter input is a filesystem metadata file and will be ignored: " + input
+                );
+            }
+
             Path dir = input.getParent() == null ? Path.of(".") : input.getParent();
             String n = input.getFileName().toString();
             if (n.endsWith("_cluster_significance.txt")) {
@@ -377,6 +383,7 @@ public final class LeafCutterInputAdapter implements SpliceEventInputAdapter {
         List<FilePair> out = new ArrayList<>();
         try (Stream<Path> s = Files.walk(input)) {
             List<Path> clusters = s.filter(Files::isRegularFile)
+                    .filter(p -> !isFilesystemMetadata(p))
                     .filter(p -> p.getFileName().toString().endsWith("_cluster_significance.txt"))
                     .sorted().toList();
             for (Path cluster : clusters) {
@@ -388,6 +395,15 @@ public final class LeafCutterInputAdapter implements SpliceEventInputAdapter {
         }
         if (out.isEmpty()) throw new IllegalArgumentException("no paired LeafCutter result files found under: " + input);
         return out;
+    }
+
+    private static boolean isFilesystemMetadata(Path path) {
+        if (path == null || path.getFileName() == null) return false;
+        String name = path.getFileName().toString();
+
+        return name.startsWith("._")
+                || name.equals(".DS_Store")
+                || name.equals("Thumbs.db");
     }
 
     private static Map<String,Integer> headerMap(String[] header) {
