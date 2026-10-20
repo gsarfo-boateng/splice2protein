@@ -28,7 +28,6 @@ same interface without rewriting the protein-consequence engine.
 Candidate future adapters include:
 
 ```text
-SUPPA2
 MAJIQ
 Whippet
 SplAdder

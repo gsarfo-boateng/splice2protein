@@ -1,35 +1,63 @@
 # Splice2Protein
 
 [![Version](https://img.shields.io/badge/version-1.2.1-blue.svg)](#citation)
-[![Java](https://img.shields.io/badge/Java-17%2B-orange.svg)](#runtime-requirements)
+[![Java](https://img.shields.io/badge/Java-17%2B-orange.svg)](#requirements)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 
-<img width="1055" height="1491" alt="Splice2Protein" src="https://github.com/user-attachments/assets/4710ddf7-90ed-4adb-add1-c7ef378b2561" />
+```text
+   ____        _ _          ___  ____            _       _
+  / ___| _ __ | (_) ___ ___|__ \|  _ \ _ __ ___ | |_ ___(_)_ __
+  \___ \| '_ \| | |/ __/ _ \ / /| |_) | '__/ _ \| __/ _ \ | '_ \
+   ___) | |_) | | | (_|  __// /_|  __/| | | (_) | ||  __/ | | | |
+  |____/| .__/|_|_|\___\___|____|_|   |_|  \___/ \__\___|_|_| |_|
+        |_|
 
-Splice2Protein connects differential alternative-splicing events to predicted transcript and protein consequences.
+  splice event  --->  transcript reconstruction  --->  protein consequence
+```
 
-It maps splicing events to compatible annotated transcripts, optionally prioritizes transcripts using annotation and Salmon abundance evidence, reconstructs competing splice forms, predicts protein consequences, and can prepare selected proteins for external structure prediction.
+**Splice2Protein** connects differential alternative-splicing events to predicted
+transcript and protein consequences.
 
-## Version
+It maps events to compatible annotated transcripts, optionally prioritizes transcripts
+with annotation and Salmon abundance evidence, reconstructs competing splice forms,
+predicts protein consequences, and can prepare selected proteins for external structure
+prediction.
 
-Current source release: **1.2.1**
+## Highlights
 
-## Runtime requirements
+- Native input adapters for **rMATS**, **LeafCutter**, and **SUPPA2**
+- Caller-independent **generic TSV** interface
+- Canonical event support: `SE`, `A5SS`, `A3SS`, `MXE`, `RI`
+- Transcript prioritization with annotation and optional **Salmon** expression
+- CDS-phase-aware and partial-CDS-aware consequence prediction
+- Predicted protein FASTA output
+- Optional **InterProScan** normalization
+- Optional plotting in SVG, PDF, PNG, and HTML
+- External structure-prediction preparation and **AlphaFold 3 confidence import**
+- Dependency-free Java core for portable workstation/HPC use
+
+## Requirements
 
 Core analysis requires:
 
-- Java 17 or newer;
-- reference genome FASTA;
-- matching `.fai` index;
-- transcript annotation GTF.
+- Java 17 or newer
+- reference genome FASTA
+- matching FASTA `.fai` index
+- matching transcript annotation GTF
 
-There are no third-party Java runtime libraries in the v1.2.1 core.
+The v1.2.1 core has no third-party Java runtime-library dependency.
 
-Optional plotting requires `Rscript` with `ggplot2`, `readr`, and `dplyr`.
+Optional plotting requires `Rscript` with:
 
-AlphaFold is optional and external. Splice2Protein does not bundle or run AlphaFold.
+```text
+ggplot2
+readr
+dplyr
+```
 
-## Build
+AlphaFold is optional and external. Splice2Protein does not bundle or execute AlphaFold.
+
+## Build and test
 
 Maven:
 
@@ -55,14 +83,46 @@ Run the regression suite:
 ./smoke_test.sh
 ```
 
-## Basic run
+Verify:
 
 ```bash
-java -jar target/splice2protein.jar \
+java -jar target/splice2protein.jar --version
+```
+
+Expected:
+
+```text
+splice2protein 1.2.1
+```
+
+## Install
+
+User-local installation:
+
+```bash
+bash install.sh
+```
+
+If needed:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For an HPC environment where Java/Maven are provided through Apptainer:
+
+```bash
+bash scripts/install_splice2protein_hpc_apptainer.sh "$HOME/.local"
+```
+
+## Quick start
+
+```bash
+splice2protein \
+  --format rmats \
   --input /path/to/rmats/comparison \
   --gtf annotation.gtf \
   --fasta genome.fa \
-  --format rmats \
   --count-mode jcec \
   --fdr 0.05 \
   --dpsi 0.10 \
@@ -70,7 +130,7 @@ java -jar target/splice2protein.jar \
   --out results
 ```
 
-## Supported input adapters
+## Input adapters
 
 ```text
 rmats
@@ -79,7 +139,7 @@ suppa2
 generic
 ```
 
-The core consequence engine supports canonical event classes:
+The consequence engine supports:
 
 ```text
 SE
@@ -89,11 +149,18 @@ MXE
 RI
 ```
 
-SUPPA2 local-event `.dpsi` input supports those five event classes. By default, SUPPA2 p-values are BH-adjusted per comparison; use `--suppa-pvalue-mode as_is` when the supplied values are already corrected.
+SUPPA2 local-event `.dpsi` input supports those five event classes. By default,
+SUPPA2 p-values are BH-adjusted per comparison; use `--suppa-pvalue-mode as_is`
+when supplied values are already corrected.
 
-LeafCutter is junction-centric, so Splice2Protein conservatively projects only annotation-resolvable `SE`, `A3SS`, and `A5SS` topologies. Unresolved/complex clusters are recorded rather than guessed.
+LeafCutter is junction-centric. Splice2Protein conservatively projects only
+annotation-resolvable `SE`, `A3SS`, and `A5SS` topologies; unresolved or complex
+clusters are reported rather than guessed.
 
-See `USER_MANUAL.md`, `docs/INPUT_FORMATS.md`, and `GENERIC_INPUT_FORMAT.md`.
+See:
+
+- [Input formats](docs/INPUT_FORMATS.md)
+- [Generic TSV specification](docs/GENERIC_INPUT_FORMAT.md)
 
 ## Transcript prioritization
 
@@ -109,7 +176,7 @@ top3
 
 `expression` uses a sample sheet and Salmon `quant.sf` files.
 
-See `TRANSCRIPT_PRIORITIZATION.md`.
+See [transcript prioritization](docs/TRANSCRIPT_PRIORITIZATION.md).
 
 ## Core outputs
 
@@ -120,7 +187,7 @@ predicted_proteins.fasta
 run_metadata.tsv
 ```
 
-Optional caller diagnostics include:
+Caller-specific diagnostic outputs can include:
 
 ```text
 suppa2_projection.tsv
@@ -133,22 +200,9 @@ If `--interpro` is supplied:
 domain_hits.tsv
 ```
 
-## Phase-aware and partial-CDS handling
-
-Splice2Protein preserves GTF CDS phase and recognizes incomplete annotation tags including:
-
-```text
-cds_start_NF
-cds_end_NF
-mRNA_start_NF
-mRNA_end_NF
-```
-
-Partial CDS models can support local splice-effect classification when resolvable, but unresolved translation boundaries are not forced into confident NMD or full-protein predictions.
-
 ## Plotting
 
-Request figures directly:
+Examples:
 
 ```bash
 --plot-format svg
@@ -158,7 +212,7 @@ Request figures directly:
 --plot-format all
 ```
 
-Palettes:
+Available palettes:
 
 ```text
 splice2protein
@@ -167,30 +221,14 @@ viridis
 custom
 ```
 
-Custom colors:
+See [plotting documentation](docs/PLOTTING.md).
+
+## Structure prediction
+
+Prepare selected translated splice forms for external structure prediction:
 
 ```bash
---plot-palette custom \
---plot-colors "#1F77B4,#FF7F0E,#2CA02C,#D62728"
-```
-
-Plots can also be regenerated independently:
-
-```bash
-Rscript scripts/plot_splice2protein.R \
-  --input results \
-  --out results/figures \
-  --format svg
-```
-
-See `docs/PLOTTING.md`.
-
-## Structure-prediction preparation
-
-Prepare translated splice forms for external prediction:
-
-```bash
-java -jar target/splice2protein.jar \
+splice2protein \
   --input /path/to/rmats \
   --gtf annotation.gtf \
   --fasta genome.fa \
@@ -214,32 +252,18 @@ Completed AlphaFold 3 results can be summarized with:
 --alphafold-results /path/to/alphafold_results
 ```
 
-This writes:
+The imported form comparison is a **confidence comparison**, not an RMSD calculation
+or proof of structural disruption.
 
-```text
-structure/alphafold_summary.tsv
-structure/alphafold_form_comparison.tsv
-```
+See [structure prediction preparation](docs/STRUCTURE_PREDICTION.md).
 
-The imported form comparison is a confidence comparison, not an RMSD calculation or proof of structural disruption.
+## Documentation
 
-See `docs/STRUCTURE_PREDICTION.md`.
-
-## Output casing
-
-Splice2Protein-generated headers, consequence categories, statuses, severity labels, plotting labels, and command-line summaries use lowercase.
-
-Canonical event labels remain uppercase:
-
-```text
-SE
-MXE
-RI
-A3SS
-A5SS
-```
-
-Source biological identifiers and protein sequences retain canonical case.
+- [User manual](docs/USER_MANUAL.md)
+- [Documentation index](docs/README.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Validation](docs/VALIDATION.md)
+- [Development](docs/DEVELOPMENT.md)
 
 ## Validation
 
@@ -249,24 +273,50 @@ Run:
 mvn clean package && ./smoke_test.sh
 ```
 
-The current suite exercises the generic pipeline, SUPPA2 input, LeafCutter projection, partial-CDS/phase-aware behavior, plot-script syntax, structure preparation, and AlphaFold confidence import.
+The current regression suite exercises:
 
-See `VALIDATION.md` for what is tested and what still requires biological benchmarking.
+```text
+generic end-to-end analysis
+SUPPA2 input
+LeafCutter projection
+partial-CDS / phase-aware behavior
+plot-script syntax
+structure preparation
+AlphaFold confidence import
+```
+
+See [VALIDATION.md](docs/VALIDATION.md) for the distinction between software regression
+testing and biological benchmarking.
+
+## Example
+
+An expression-aware rMATS example is available at:
+
+```text
+examples/run_expression_aware.sh
+```
 
 ## Citation
 
 ```bash
-java -jar target/splice2protein.jar --citation
+splice2protein --citation
 ```
 
 Current software citation:
 
-> Boateng-Sarfo G. Splice2Protein: transcript-aware reconstruction and prediction of protein consequences from alternative splicing. Version 1.2.1, 2026.
+> Boateng-Sarfo G. Splice2Protein: transcript-aware reconstruction and prediction
+> of protein consequences from alternative splicing. Version 1.2.1, 2026.
 
-Users should also cite upstream methods used in their workflow, such as rMATS, LeafCutter, SUPPA2, or Salmon.
+Users should also cite the upstream methods used in their workflow, such as rMATS,
+LeafCutter, SUPPA2, Salmon, InterProScan, or AlphaFold as applicable.
 
 ## Scientific interpretation
 
-Splice2Protein predicts potential transcript, protein, and optional structure-prediction consequences from RNA-splicing data.
+Splice2Protein reports computational predictions derived from transcript annotation,
+sequence reconstruction, and splicing evidence.
 
-Predicted proteins and predicted structures are hypotheses rather than evidence that the protein is translated, stable, or functional. Long-read RNA sequencing, Ribo-seq, proteomics, structural experiments, or targeted functional assays can provide orthogonal support.
+Predicted proteins, NMD-compatible outcomes, domain changes, and structure-prediction
+differences are hypotheses rather than proof that a protein is translated, stable,
+structurally altered, or functional. Orthogonal evidence such as long-read RNA
+sequencing, Ribo-seq, proteomics, structural experiments, or targeted functional assays
+can strengthen biological interpretation.
