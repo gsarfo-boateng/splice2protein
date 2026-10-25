@@ -118,16 +118,7 @@ bash scripts/install_splice2protein_hpc_apptainer.sh "$HOME/.local"
 ## Quick start
 
 ```bash
-splice2protein \
-  --format rmats \
-  --input /path/to/rmats/comparison \
-  --gtf annotation.gtf \
-  --fasta genome.fa \
-  --count-mode jcec \
-  --fdr 0.05 \
-  --dpsi 0.10 \
-  --transcript-priority annotation \
-  --out results
+splice2protein --format rmats --input /path/to/rmats/comparison --gtf annotation.gtf --fasta genome.fa --count-mode jcec --fdr 0.05 --dpsi 0.10 --transcript-priority annotation --out results
 ```
 
 ## Input adapters
@@ -228,13 +219,7 @@ See [plotting documentation](docs/PLOTTING.md).
 Prepare selected translated splice forms for external structure prediction:
 
 ```bash
-splice2protein \
-  --input /path/to/rmats \
-  --gtf annotation.gtf \
-  --fasta genome.fa \
-  --out results \
-  --structure-prep \
-  --structure-format both
+splice2protein --input /path/to/rmats --gtf annotation.gtf --fasta genome.fa --out results --structure-prep --structure-format both
 ```
 
 Outputs include:
@@ -248,8 +233,7 @@ structure/alphafold3_inputs/*.json
 Completed AlphaFold 3 results can be summarized with:
 
 ```bash
---structure-prep \
---alphafold-results /path/to/alphafold_results
+--structure-prep --alphafold-results /path/to/alphafold_results
 ```
 
 The imported form comparison is a **confidence comparison**, not an RMSD calculation
