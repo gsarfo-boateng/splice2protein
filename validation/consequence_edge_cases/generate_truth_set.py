@@ -500,7 +500,7 @@ class TruthSet:
             form1_name="exon1", form2_name="exon2",
             form1_nt_length=33, form2_nt_length=33, nt_length_difference=0,
             cds_nt_length_difference=0, frame_preserved_by_length=True,
-            predicted_consequence="in_frame_sequence_change", severity="moderate",
+            predicted_consequence="in_frame_substitution", severity="moderate",
             form1_translation_status="stop_found", form2_translation_status="stop_found",
             form1_protein_length=10, form2_protein_length=10,
             form1_predicted_nmd=False, form2_predicted_nmd=False,

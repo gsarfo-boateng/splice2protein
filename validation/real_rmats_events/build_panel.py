@@ -225,16 +225,23 @@ def forms(ev,t):
         return 'spliced','spliced','retained',ex,sorted(ret)
     return None
 
-def classify(t1,t2,delta,n1,n2):
-    if n1 or n2:return 'predicted_nmd','high'
-    frame=abs(delta)%3==0
+def classify(t1,t2,delta,n1,n2,typ,native,f1n):
+    # Splice2Protein consequence rules for panel events (complete CDS, event inside the CDS span,
+    # both forms translated to a stop codon):
+    # - predicted_nmd only when the event changes NMD sensitivity (exactly one form is sensitive);
+    # - a frame-preserving event whose non-native protein is shorter than delta/3 residues implies
+    #   is a premature stop; longer means the native stop was lost or bypassed;
+    # - MXE swaps are substitutions whatever the exon lengths.
+    if n1!=n2:return 'predicted_nmd','high'
     if t1.protein==t2.protein:return 'no_predicted_protein_change','low'
-    if not frame:return 'frameshift','high'
+    if abs(delta)%3:return 'frameshift','high'
+    expected=delta//3; actual=len(t2.protein)-len(t1.protein)
+    deviation=(expected-actual) if native!=f1n else (actual-expected)
+    if deviation<0:return 'in_frame_premature_stop','high'
+    if deviation>0:return 'possible_stop_loss_or_extended_orf','high'
+    if typ=='MXE':return 'in_frame_substitution','moderate'
     if delta<0:return 'in_frame_deletion','moderate'
     if delta>0:return 'in_frame_insertion','moderate'
-    da=len(t2.protein)-len(t1.protein)
-    if da<0:return 'in_frame_deletion','moderate'
-    if da>0:return 'in_frame_insertion','moderate'
     return 'in_frame_sequence_change','moderate'
 
 def evaluate(ev,t,official,fa):
@@ -246,7 +253,7 @@ def evaluate(ev,t,official,fa):
     native,n1,n2,f1,f2=F; a=translate(t,f1,fa); b=translate(t,f2,fa)
     if a is None or b is None or not a.protein or not b.protein:return None
     if (a.protein if native==n1 else b.protein)!=official:return None
-    delta=coding_len(f2,t)-coding_len(f1,t); frame=abs(delta)%3==0; q1=nmd(f1,t.strand,a); q2=nmd(f2,t.strand,b); c,s=classify(a,b,delta,q1,q2)
+    delta=coding_len(f2,t)-coding_len(f1,t); frame=abs(delta)%3==0; q1=nmd(f1,t.strand,a); q2=nmd(f2,t.strand,b); c,s=classify(a,b,delta,q1,q2,ev.typ,native,n1)
     return Cand(ev,t,native,n1,n2,f1,f2,a,b,delta,frame,q1,q2,c,s,official)
 
 def sha(s):return hashlib.sha256(s.encode()).hexdigest()

@@ -292,7 +292,8 @@ class TruthSet:
             event_id, "MXE", strand,
             form1_name="exon1", form2_name="exon2",
             form1_nt=33, form2_nt=36, cds_delta=3,
-            consequence="in_frame_insertion",
+            # MXE swaps one exon for the other: labelled as a substitution whatever the lengths
+            consequence="in_frame_substitution",
             form1_protein="MAAAEEEGGG",
             form2_protein="MAAAPPPPGGG",
         )

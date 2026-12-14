@@ -17,12 +17,12 @@ Current fixtures cover:
 - partial 5' CDS;
 - partial 3' CDS;
 - partial CDS at both ends;
-- equal-length in-frame sequence replacement.
+- equal-length MXE exon swap (`in_frame_substitution`).
 
 Important precedence rules tested include:
 
 ```text
-predicted NMD > frameshift
+predicted NMD (the event changes NMD sensitivity) > UTR-only > frameshift
 partial-CDS local classification > stop-loss classification
 UTR-only classification > downstream protein consequence labels
 ```

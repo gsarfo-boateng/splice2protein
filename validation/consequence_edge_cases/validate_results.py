@@ -143,7 +143,7 @@ def main() -> None:
         "utr_only",
         "no_predicted_protein_change",
         "in_frame_deletion",
-        "in_frame_sequence_change",
+        "in_frame_substitution",
     }
     observed_classes = {x["predicted_consequence"] for x in observed_rows}
     missing_classes = required_classes - observed_classes
