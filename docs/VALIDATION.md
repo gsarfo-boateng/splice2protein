@@ -541,3 +541,65 @@ classification on experimentally observed splicing calls.
 
 The result remains a curated benchmark rather than exhaustive validation of every
 possible real-world annotation or event configuration.
+
+## GENCODE isoform-pair benchmark
+
+This layer measures reconstruction accuracy at scale against GENCODE's own proteins. It is
+maintained under:
+
+`validation/gencode_isoform_pairs/`
+
+Run:
+
+`bash validation/gencode_isoform_pairs/run.sh GTF GENOME_FA PROTEIN_FA`
+
+For every gene, the benchmark finds ordered pairs of complete, independently verified transcripts
+(A, B) that share the annotated start codon and differ by exactly one SE, A5SS, A3SS, MXE or RI event.
+Splice2Protein is given transcript A and the event; the protein it reconstructs must equal B's official
+GENCODE protein residue for residue. The same events are supplied as generic TSV, rMATS tables and SUPPA2
+event IDs, so each input path's coordinate convention is tested too.
+
+Results are reported by event type, strand and input format, with Wilson 95% confidence intervals. Failures
+are split into a different protein and no result. The benchmark also compares each consequence label with
+the annotated kind of change (same or moved stop codon), and each NMD call with B's GENCODE biotype. A
+negative control (rMATS starts shifted by one base) must fail, which shows the benchmark can detect a
+coordinate error.
+
+Result on the official GENCODE v49 files (comprehensive annotation, GRCh38 primary assembly,
+pc_translations): 202,026 transcripts admitted, 8,744 pairs, 5,762 of them protein-changing.
+
+| Event | + strand | - strand |
+|---|---:|---:|
+| SE | 1,356 | 1,166 |
+| A5SS | 870 | 904 |
+| A3SS | 1,494 | 1,472 |
+| MXE | 648 | 562 |
+| RI | 127 | 145 |
+
+| Input | Reconstructed | 95% CI | Different protein | No result |
+|---|---:|---|---:|---:|
+| generic | 8,744 (100%) | 99.96-100% | 0 | 0 |
+| rMATS | 8,744 (100%) | 99.96-100% | 0 | 0 |
+| SUPPA2 | 8,674 (99.20%) | 98.99-99.37% | 0 | 70 |
+
+The 70 SUPPA2 pairs come from 19 A5SS/A3SS events whose two junctions fit more than one annotated exon pair.
+They are reported as unresolved rather than guessed.
+
+The consequence label agreed with the annotated kind of change for 8,020 of 8,020 pairs not labelled
+`predicted_nmd` (generic and rMATS input; 7,950 of 7,950 for SUPPA2). For every reconstructed target,
+`alternative_form_annotated_transcripts` named the target transcript.
+
+Of 890 targets annotated `nonsense_mediated_decay`, 888 were predicted NMD-sensitive; the other 2 (OS9) stop 49 nt
+before the last exon-exon junction, below the rule's threshold. Of 7,854 `protein_coding` targets, 28 were predicted
+NMD-sensitive.
+
+The negative control reconstructed about 16% of pairs.
+
+Developing the benchmark found three classification errors, now fixed:
+
+- a splice site that breaks a stop codon split across an exon junction was labelled `utr_only` (ACADM, CACNA1A);
+- an MXE just before a stop codon that starts the next exon was labelled an extension (RPS24);
+- an MXE exon carrying the stop codon was labelled a substitution (POMK).
+
+The benchmark tests reconstruction, coordinate conventions, transcript matching, translation and labelling
+against independent truth. It does not test whether an event is real or which transcript a sample expresses.

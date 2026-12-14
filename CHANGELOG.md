@@ -26,10 +26,37 @@ Correctness fixes (each reproduced first in `tests/behaviour_tests.py`):
   RI events form1 was the retained form and the deltas were oriented opposite to the consequence table (SE, A5SS,
   A3SS and MXE were unaffected). `has_clash` is read whether written as true/false or 0/1.
 - `build.sh` no longer fails when the JVM prints a "Picked up JAVA_TOOL_OPTIONS" line.
+- UTR label: GTF CDS records exclude the stop codon, so an A5SS/A3SS event whose alternative splice site breaks
+  a stop codon split across an exon junction was located in the 3'UTR and labelled `utr_only`, although the
+  protein is extended. The stop codon now counts as coding for `cds_location`, and `utr_only` is given only when
+  the two translations are identical. Found by the GENCODE isoform-pair benchmark (ACADM, CACNA1A).
+- In-frame labels near the stop codon: when both forms stop at the same codon, the change is labelled as an
+  internal in-frame change; when the event contains the reference stop codon, the label follows the alternative
+  protein (premature stop or extension). Previously an MXE just before a stop codon that starts the next exon
+  could be called an extension (RPS24), and an MXE exon carrying the stop codon a substitution (POMK). Found by
+  the GENCODE isoform-pair benchmark.
+
+Domain and feature impact (new):
+
+- `domain_impact.tsv`: each domain on either protein form is mapped to the other form through their shared
+  residues and reported as retained, altered, truncated or lost. It records the residues and fraction
+  retained, the mapped coordinates, and whether the other form is predicted NMD-sensitive.
+- Domain inputs:
+  - `--domains`: domains of annotated proteins, in a long table or an Ensembl BioMart export, matched by
+    transcript or protein ID and version;
+  - `--hmmer-domtbl`: hmmsearch or hmmscan `--domtblout` of `predicted_proteins.fasta`;
+  - `--interpro`: InterProScan TSV of the same FASTA, now also used for impact.
+
+  `--domain-databases` selects member databases (default Pfam).
+- `alternative_form_annotated_transcripts`: annotated transcripts whose protein is identical to the
+  reconstructed form. With `--domains`, their domains are used for that form, so gains are assessed without
+  running a domain search.
 
 New output (columns appended to `splice_protein_consequences.tsv`; existing columns unchanged):
 
 - `reference_form`: the form that is the annotated transcript.
+- `alternative_form_annotated_transcripts`, `domain_sources`, `form1_domains`, `form2_domains`,
+  `domains_changed`, `domain_changes` (see above).
 - `nmd_status` (form1_only, form2_only, both, neither, not_assessable) and `nmd_sensitive_form`.
 - `dpsi_form`, `dpsi_direction`, `form1_dpsi_group2_minus_group1`: what the caller's dPSI measures and the change
   in form1 usage on one scale for every caller (rMATS group1 - group2 and, for MXE on the minus strand, the 2nd exon;

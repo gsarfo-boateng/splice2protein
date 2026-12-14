@@ -28,6 +28,9 @@ public final class CliOptions {
             "--min-tpm",
             "--min-replicates",
             "--interpro",
+            "--domains",
+            "--hmmer-domtbl",
+            "--domain-databases",
             "--plot-format",
             "--plot-palette",
             "--plot-colors",
@@ -52,6 +55,9 @@ public final class CliOptions {
     private Path sampleSheet;
     private Path salmonDir;
     private Path interpro;
+    private Path domains;
+    private Path hmmerDomtbl;
+    private String domainDatabases = "Pfam";
     private Path alphafoldResults;
 
     private Main.InputFormat format = Main.InputFormat.rmats;
@@ -151,6 +157,9 @@ public final class CliOptions {
         out.sampleSheet = path(values.get("--sample-sheet"));
         out.salmonDir = path(values.get("--salmon-dir"));
         out.interpro = path(values.get("--interpro"));
+        out.domains = path(values.get("--domains"));
+        out.hmmerDomtbl = path(values.get("--hmmer-domtbl"));
+        if (values.containsKey("--domain-databases")) out.domainDatabases = values.get("--domain-databases").trim();
         out.alphafoldResults = path(values.get("--alphafold-results"));
 
         if (values.containsKey("--format")) {
@@ -239,6 +248,11 @@ public final class CliOptions {
         if (salmonDir != null && sampleSheet == null) {
             throw new IllegalArgumentException("--salmon-dir requires --sample-sheet");
         }
+        for (Path f : new Path[]{domains, hmmerDomtbl}) {
+            if (f != null && !java.nio.file.Files.isRegularFile(f)) {
+                throw new IllegalArgumentException("domain file not found: " + f);
+            }
+        }
         if (alphafoldResults != null && !structurePrep) {
             throw new IllegalArgumentException(
                     "--alphafold-results requires --structure-prep so the result manifest can be generated"
@@ -298,7 +312,12 @@ public final class CliOptions {
         out.println("      --alphafold-results <dir>  import alphafold 3 confidence outputs after preparation");
         out.println();
         out.println("optional annotation:");
-        out.println("      --interpro <file>          interproscan tsv; normalized to domain_hits.tsv");
+        out.println("      --domains <file>           domains on annotated proteins, keyed by transcript or protein id");
+        out.println("                                 (ensembl biomart export or long table); writes domain_impact.tsv");
+        out.println("      --interpro <file>          interproscan tsv of this run's predicted_proteins.fasta;");
+        out.println("                                 normalized to domain_hits.tsv and used for domain_impact.tsv");
+        out.println("      --hmmer-domtbl <file>      hmmscan/hmmsearch --domtblout of predicted_proteins.fasta");
+        out.println("      --domain-databases <list>  member databases to assess, comma-separated, or all [Pfam]");
         out.println();
         out.println("other:");
         out.println("  -h, --help                     show help");
@@ -356,6 +375,9 @@ public final class CliOptions {
     public Path sampleSheet() { return sampleSheet; }
     public Path salmonDir() { return salmonDir; }
     public Path interpro() { return interpro; }
+    public Path domains() { return domains; }
+    public Path hmmerDomtbl() { return hmmerDomtbl; }
+    public String domainDatabases() { return domainDatabases; }
     public Path alphafoldResults() { return alphafoldResults; }
     public Main.InputFormat format() { return format; }
     public Main.CountMode countMode() { return countMode; }

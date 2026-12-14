@@ -1,5 +1,9 @@
 package org.splice2protein;
 
+import org.splice2protein.domain.AnnotatedIsoforms;
+import org.splice2protein.domain.DomainAnnotator;
+import org.splice2protein.domain.DomainImpactWriter;
+import org.splice2protein.domain.DomainSources;
 import org.splice2protein.expression.SalmonExpressionIndex;
 import org.splice2protein.expression.SampleSheetEntry;
 import org.splice2protein.io.*;
@@ -36,6 +40,9 @@ public class Pipeline {
     private final boolean structureIncludeNmd;
     private final String comparisonName;
     private final Main.SuppaPvalueMode suppaPvalueMode;
+    private final Path domainTable;
+    private final Path hmmerDomtbl;
+    private final String domainDatabases;
 
     public Pipeline(
             Path gtf,
@@ -58,7 +65,10 @@ public class Pipeline {
             int structureSeeds,
             boolean structureIncludeNmd,
             String comparisonName,
-            Main.SuppaPvalueMode suppaPvalueMode
+            Main.SuppaPvalueMode suppaPvalueMode,
+            Path domainTable,
+            Path hmmerDomtbl,
+            String domainDatabases
     ) {
         this.gtf = gtf;
         this.fastaPath = fastaPath;
@@ -81,6 +91,9 @@ public class Pipeline {
         this.structureIncludeNmd = structureIncludeNmd;
         this.comparisonName = comparisonName == null ? "" : comparisonName.trim();
         this.suppaPvalueMode = suppaPvalueMode;
+        this.domainTable = domainTable;
+        this.hmmerDomtbl = hmmerDomtbl;
+        this.domainDatabases = domainDatabases;
     }
 
     public void run() throws Exception {
@@ -158,13 +171,28 @@ public class Pipeline {
         metadata.put("structure_min_aa", Integer.toString(structureMinAa));
         metadata.put("structure_seeds", Integer.toString(structureSeeds));
         metadata.put("structure_include_nmd", Boolean.toString(structureIncludeNmd));
+        DomainSources.DatabaseFilter domainFilter = DomainSources.DatabaseFilter.parse(domainDatabases);
+        metadata.put("domain_table", domainTable == null ? "" : domainTable.toString());
+        metadata.put("interpro", interpro == null ? "" : interpro.toString());
+        metadata.put("hmmer_domtbl", hmmerDomtbl == null ? "" : hmmerDomtbl.toString());
+        metadata.put("domain_databases", domainFilter.describe());
         RunMetadataWriter.write(outDir, metadata);
+
+        DomainAnnotator domains = DomainAnnotator.load(
+                domainTable,
+                interpro != null && Files.exists(interpro) ? interpro : null,
+                hmmerDomtbl,
+                domainFilter
+        );
 
         try (FastaReference fasta = new FastaReference(fastaPath);
              OutputWriter writer = new OutputWriter(outDir);
              StructurePrepWriter structureWriter = structurePrep
                      ? new StructurePrepWriter(outDir, structureMinAa, structureSeeds, structureIncludeNmd, structureFormat)
-                     : null) {
+                     : null;
+             DomainImpactWriter domainWriter = domains != null ? new DomainImpactWriter(outDir) : null) {
+
+            AnnotatedIsoforms annotatedIsoforms = new AnnotatedIsoforms(fasta);
 
             long eventCount = 0;
             long resultCount = 0;
@@ -297,7 +325,9 @@ public class Pipeline {
                             if (tx == null) continue;
 
                             ConsequenceResult result = analyze(event, tx, fasta);
-                            writer.write(result, priority);
+                            ResultAnnotations annotations = annotate(
+                                    result, tx, candidateIds, transcripts, annotatedIsoforms, domains, domainWriter);
+                            writer.write(result, priority, annotations);
                             if (structureWriter != null) {
                                 structureWriter.write(result, priority);
                             }
@@ -334,6 +364,12 @@ public class Pipeline {
                         );
                     }
                 }
+
+            if (domains != null) {
+                domains.report();
+                System.err.println("domain impact rows: " + domainWriter.rows()
+                        + " (" + outDir.resolve("domain_impact.tsv") + ")");
+            }
 
             if (interpro != null && Files.exists(interpro)) {
                 Path domainHits = outDir.resolve("domain_hits.tsv");
@@ -515,6 +551,43 @@ public class Pipeline {
                 escape1,
                 escape2
         );
+    }
+
+    /**
+     * Annotated transcripts of the gene that encode the non-reference form's protein, and, when a
+     * domain source was given, the domain impact of the event.
+     */
+    private static ResultAnnotations annotate(
+            ConsequenceResult r,
+            TranscriptModel tx,
+            List<String> geneTranscriptIds,
+            Map<String,TranscriptModel> transcripts,
+            AnnotatedIsoforms annotatedIsoforms,
+            DomainAnnotator domains,
+            DomainImpactWriter domainWriter
+    ) throws java.io.IOException {
+        List<String> altMatches = List.of();
+        String ref = r.referenceForm();
+        if (ref != null) {
+            String alt = ref.equals(r.form1Name()) ? r.form2Protein() : r.form1Protein();
+            List<TranscriptModel> geneTx = new ArrayList<>();
+            for (String id : geneTranscriptIds) {
+                TranscriptModel t = transcripts.get(id);
+                if (t != null) geneTx.add(t);
+            }
+            altMatches = annotatedIsoforms.matching(alt, geneTx);
+        }
+        String matches = String.join(";", altMatches);
+        if (domains == null) {
+            return new ResultAnnotations(matches, null, null, null, null, null);
+        }
+        DomainAnnotator.Assessment a = domains.assess(
+                r, tx, altMatches,
+                OutputWriter.fastaId(r, r.form1Name()),
+                OutputWriter.fastaId(r, r.form2Name())
+        );
+        domainWriter.write(r, a.rows());
+        return new ResultAnnotations(matches, a.sources(), a.form1Domains(), a.form2Domains(), a.changed(), a.summary());
     }
 
     private static Boolean predictNmdIfAssessable(

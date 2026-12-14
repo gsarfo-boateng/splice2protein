@@ -18,14 +18,19 @@ public class ConsequenceClassifier {
             default -> List.of();
         };
 
+        // GTF CDS records exclude the stop codon; an event that moves a splice site through
+        // the stop codon changes the protein, so the stop codon counts as coding here.
+        List<GenomicInterval> coding = new ArrayList<>(tx.cds);
+        coding.addAll(tx.stopCodons);
+
         boolean overlapsCds = affected.stream().anyMatch(
-                a -> tx.cds.stream().anyMatch(c -> a.overlaps(c, true))
+                a -> coding.stream().anyMatch(c -> a.overlaps(c, true))
         );
 
         if (overlapsCds) return "cds";
 
-        int cdsStart = tx.cds.stream().mapToInt(GenomicInterval::start).min().orElseThrow();
-        int cdsEnd = tx.cds.stream().mapToInt(GenomicInterval::end).max().orElseThrow();
+        int cdsStart = coding.stream().mapToInt(GenomicInterval::start).min().orElseThrow();
+        int cdsEnd = coding.stream().mapToInt(GenomicInterval::end).max().orElseThrow();
         int eventStart = affected.stream().mapToInt(GenomicInterval::start).min().orElseThrow();
         int eventEnd = affected.stream().mapToInt(GenomicInterval::end).max().orElseThrow();
 
@@ -169,7 +174,11 @@ public class ConsequenceClassifier {
             return "predicted_nmd";
         }
 
-        if (cdsLocation.equals("5utr") || cdsLocation.equals("3utr")) return "utr_only";
+        // A UTR event leaves the protein alone; if the translations differ anyway, the location
+        // call missed something (for example a stop codon split across the junction), so the
+        // protein comparison decides.
+        boolean utr = cdsLocation.equals("5utr") || cdsLocation.equals("3utr");
+        if (utr && !Boolean.TRUE.equals(c.proteinSequenceChanged())) return "utr_only";
 
         boolean partialCds = !cdsStartComplete || !cdsEndComplete;
         if (partialCds) {
@@ -189,13 +198,45 @@ public class ConsequenceClassifier {
         }
 
         if ("in_frame_protein_change".equals(c.baseConsequence())) {
+            // Both forms stop at the same codon: the change is internal, whatever the lengths say.
+            Boolean sameStop = sameStopCodon(tr1, tr2);
+            if (Boolean.TRUE.equals(sameStop)) return inFrameConsequence(c, eventType);
+
             Integer deviation = alternativeFormLengthDeviation(c, form1Name, referenceForm);
             if (deviation != null && deviation < 0) return "in_frame_premature_stop";
             if (deviation != null && deviation > 0) return "possible_stop_loss_or_extended_orf";
+
+            // Different stop codons although the lengths match an in-frame change: the event
+            // contains the reference stop codon, so compare the alternative protein's length.
+            if (Boolean.FALSE.equals(sameStop) && referenceForm != null && c.proteinLengthDifference() != null) {
+                int altMinusRef = referenceForm.equals(form1Name)
+                        ? c.proteinLengthDifference() : -c.proteinLengthDifference();
+                if (altMinusRef < 0) return "in_frame_premature_stop";
+                if (altMinusRef > 0) return "possible_stop_loss_or_extended_orf";
+            }
             return inFrameConsequence(c, eventType);
         }
 
         return "altered_protein_sequence";
+    }
+
+    /**
+     * Whether both forms stop at the same genomic codon. The two forms share their 3' end, so
+     * they do exactly when the stop codon lies the same distance from the end of each cDNA.
+     * Null when either form has no stop codon.
+     */
+    static Boolean sameStopCodon(TranslationResult tr1, TranslationResult tr2) {
+        Integer d1 = stopToCdnaEnd(tr1);
+        Integer d2 = stopToCdnaEnd(tr2);
+        if (d1 == null || d2 == null) return null;
+        return d1.equals(d2);
+    }
+
+    private static Integer stopToCdnaEnd(TranslationResult tr) {
+        if (tr == null || tr.cdna() == null || tr.startCdna() == null || tr.stopAa() == null) return null;
+        if (!"stop_found".equals(tr.status())) return null;
+        // startCdna is 1-based; the stop codon ends at 0-based (startCdna - 1) + 3 * stopAa, exclusive
+        return tr.cdna().length() - (tr.startCdna() - 1 + tr.stopAa() * 3);
     }
 
     /**

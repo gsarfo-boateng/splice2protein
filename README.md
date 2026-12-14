@@ -185,11 +185,25 @@ suppa2_projection.tsv
 leafcutter_projection.tsv
 ```
 
-If `--interpro` is supplied:
+With a domain input (`--domains`, `--hmmer-domtbl` or `--interpro`):
 
 ```text
-domain_hits.tsv
+domain_impact.tsv
 ```
+
+## Domain impact
+
+Each domain is mapped from one protein form to the other through their shared residues and reported as
+retained, altered, truncated or lost. Domains can come from three sources:
+
+- the annotated proteins, for example an Ensembl BioMart Pfam export (`--domains`), with no installation;
+- HMMER/Pfam run on `predicted_proteins.fasta` (`--hmmer-domtbl`), which also covers novel proteins;
+- InterProScan (`--interpro`).
+
+`alternative_form_annotated_transcripts` names any annotated transcript whose protein is identical to the
+reconstructed form.
+
+See [domain and feature impact](docs/USER_MANUAL.md#12-domain-and-feature-impact).
 
 ## Plotting
 
@@ -236,8 +250,8 @@ Completed AlphaFold 3 results can be summarized with:
 --structure-prep --alphafold-results /path/to/alphafold_results
 ```
 
-The imported form comparison is a **confidence comparison**, not an RMSD calculation
-or proof of structural disruption.
+The imported form comparison reports confidence (pTM, pLDDT) for each form, plus the C-alpha RMSD of
+the residues the forms share. It is not proof of structural disruption.
 
 See [structure prediction preparation](docs/STRUCTURE_PREDICTION.md).
 
@@ -267,6 +281,12 @@ partial-CDS / phase-aware behavior
 plot-script syntax
 structure preparation
 AlphaFold confidence import
+```
+
+Reconstruction accuracy against GENCODE's own proteins, by event type, strand and input format:
+
+```bash
+bash validation/gencode_isoform_pairs/run.sh GTF GENOME_FA PC_TRANSLATIONS_FA
 ```
 
 See [VALIDATION.md](docs/VALIDATION.md) for the distinction between software regression

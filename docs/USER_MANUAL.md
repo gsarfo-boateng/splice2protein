@@ -436,6 +436,8 @@ Each event-transcript pair gets one consequence. They are assigned in this order
 
 When the annotated transcript is itself NMD-sensitive (for example, it has a 3'UTR intron), both forms are, the
 event does not change NMD sensitivity, and it is classified by its protein effect; `nmd_status` is then `both`.
+A form is called NMD-sensitive when, in its cDNA, the last nucleotide before the last exon-exon junction lies more than 50 nt downstream of the first nucleotide of the stop codon.
+
 The 50-nt rule is a heuristic: premature stops close to the start codon or in long exons often escape NMD.
 
 Generated status/severity vocabulary is lowercase.
@@ -478,6 +480,11 @@ Additional columns (at the end of the table):
 | `flanks_match` | SE/MXE: `true` when the transcript joins the event's exon(s) to the caller's flanking exons, `false` when not, empty when the caller gave no flanks |
 | `nmd_form_dpsi_group2_minus_group1` | change in usage of the NMD-sensitive form from group 1 to group 2 (positive: the NMD-sensitive form rises in group 2); only when exactly one form is NMD-sensitive and the dPSI convention is known |
 | `form1_nmd_escape_flags`, `form2_nmd_escape_flags` | for a form the 50-nt rule calls NMD-sensitive: `start_proximal_ptc` (stop codon begins < 200 coding nt after the start codon) and/or `long_exon_ptc` (stop codon in an exon > 400 nt); PTCs in these positions often escape NMD (Lindeboom et al. 2016, Nat Genet). Flags do not change the call |
+| `alternative_form_annotated_transcripts` | annotated transcripts of the gene (complete CDS) whose own protein is identical to the reconstructed form; empty when the reconstructed protein is not annotated |
+| `domain_sources` | where each form's domains came from (`annotation`, `annotated_isoform:<transcript>`, `interproscan`, `hmmer`, or `none`); empty without a domain input (section 12) |
+| `form1_domains`, `form2_domains` | number of domains on each form; empty when that form has no domain source |
+| `domains_changed` | domains altered, truncated or lost by the event, in either direction |
+| `domain_changes` | `accession:status_in_<form>` for each changed domain, for example `PF00069:truncated_in_skipping` |
 
 For rMATS MXE events on the minus strand, rMATS reports inclusion of the 2nd exon; `dpsi_form` records this.
 LeafCutter-derived values measure junction usage within a cluster, which is not on the same scale as exon PSI;
@@ -504,21 +511,92 @@ suppa2_projection.tsv
 leafcutter_projection.tsv
 ```
 
-## 12. InterProScan normalization
+## 12. Domain and feature impact
 
-If an InterProScan TSV is supplied:
+Splice2Protein can say what each event does to the domains of the protein. Each domain on one form is
+mapped onto the other form through the residues the two forms share: the N-terminal prefix and, when the
+forms reconverge, the C-terminal suffix. Its status in the other form is one of:
+
+| status | meaning |
+|---|---|
+| `retained` | every residue is shared and the change falls outside the domain |
+| `altered` | shared residues on both sides of the change: residues deleted, inserted or substituted inside the domain |
+| `truncated` | only an N-terminal or only a C-terminal part is shared (frameshift, premature stop, or a change at the domain's edge) |
+| `lost` | no residue is shared |
+
+A domain on form2 that is `lost_in_<form1>` is one the event adds to form2. A shared C-terminus shorter than
+3 residues is treated as chance identity. When the other form is predicted NMD-sensitive, the protein change
+may not be expressed. `domain_impact.tsv` therefore carries `other_form_predicted_nmd`.
+
+### Inputs
+
+There are three ways to provide domains, and they can be combined.
+
+**Domains of annotated proteins: `--domains <file>`.** No installation is needed. The domains of the
+annotated transcript's protein are mapped onto the reconstructed form. When the reconstructed protein is
+identical to another annotated transcript of the gene (`alternative_form_annotated_transcripts`), that
+transcript's domains are used for the reconstructed form, so gains are assessed too. For a novel
+reconstructed protein, only domains present on the annotated protein are assessed.
+
+The table needs a transcript or protein ID column plus domain columns. Two layouts are accepted:
+
+- a long table with `transcript_id` (or `protein_id`), `accession`, `start` and `end`, and optionally
+  `database`, `description` and `interpro_accession`;
+- an Ensembl BioMart export, with `<database> ID`, `<database> start` and `<database> end` columns.
+
+For GENCODE v49, use Ensembl release 115 (September 2025). IDs are matched by version. A transcript listed
+only at another version is skipped, because its protein may differ, and a warning is printed. Pfam domains
+of all human transcripts:
 
 ```bash
---interpro interpro_results.tsv
+curl -sS -G 'https://sep2025.archive.ensembl.org/biomart/martservice' --data-urlencode 'query=<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE Query><Query virtualSchemaName="default" formatter="TSV" header="1" uniqueRows="1" datasetConfigVersion="0.6"><Dataset name="hsapiens_gene_ensembl" interface="default"><Attribute name="ensembl_transcript_id_version"/><Attribute name="ensembl_peptide_id_version"/><Attribute name="pfam"/><Attribute name="pfam_start"/><Attribute name="pfam_end"/></Dataset></Query>' -o ensembl115_pfam.tsv
+
+splice2protein ... --domains ensembl115_pfam.tsv
 ```
 
-Splice2Protein normalizes it to:
+**Domains of every reconstructed protein: `--hmmer-domtbl <file>`.** This route assesses gains on novel
+proteins as well. Run HMMER with Pfam on this run's `predicted_proteins.fasta`, then run Splice2Protein
+again with the same inputs plus the domain table. HMMER installs on macOS and Linux with
+`conda install -c bioconda hmmer`.
 
-```text
-domain_hits.tsv
+```bash
+curl -O https://ftp.ebi.ac.uk/pub/databases/Pfam/current_release/Pfam-A.hmm.gz
+gunzip Pfam-A.hmm.gz
+hmmsearch --cut_ga --cpu 8 --domtblout pfam.domtbl -o /dev/null Pfam-A.hmm out/predicted_proteins.fasta
+
+splice2protein ... --hmmer-domtbl pfam.domtbl
 ```
 
-Splice2Protein v1.2.1 does not require SQLite for this step.
+- `hmmscan` output (with `hmmpress Pfam-A.hmm` first) is read as well.
+- Envelope coordinates are used.
+- `--cut_ga` applies Pfam's curated per-family thresholds; without it, weak matches are included.
+
+**InterProScan: `--interpro <file>`.** An InterProScan TSV of this run's `predicted_proteins.fasta` is used
+in the same way, and is also normalized to `domain_hits.tsv` as before.
+
+When InterProScan or HMMER matches are given, they are used for every form, because they were computed on
+each exact sequence. The annotation table is then not consulted. Keep the FASTA headers unchanged: they
+identify each form. A warning is printed if none of the matches belong to this run's proteins.
+
+`--domain-databases <list>` selects member databases by name, comma-separated (default `Pfam`; `all` for
+everything). Use, for example, `--domain-databases Pfam,SMART` for InterProScan output, or `InterPro` for a
+BioMart InterPro export.
+
+### Output
+
+`domain_impact.tsv` has one row per domain on either form of each consequence row. A domain retained in
+both forms is reported once. Columns:
+
+- event and transcript identity;
+- `domain_form`, `other_form`, `other_form_predicted_nmd`;
+- `source`, `database`, `accession`, `description`, `interpro_accession`;
+- `start_aa`, `end_aa`, `length_aa`;
+- `residues_retained`, `fraction_retained`;
+- `status_in_other_form`, `mapped_start_aa`, `mapped_end_aa`;
+- `detected_in_other_form`: whether the other form has a match to the same accession at the mapped
+  position, when the other form was annotated.
+
+Summary columns are appended to `splice_protein_consequences.tsv` (section 11).
 
 ## 13. Plotting
 

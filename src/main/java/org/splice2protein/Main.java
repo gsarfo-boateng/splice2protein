@@ -105,7 +105,10 @@ public final class Main {
                     options.structureSeeds(),
                     options.structureIncludeNmd(),
                     options.comparisonName(),
-                    options.suppaPvalueMode()
+                    options.suppaPvalueMode(),
+                    options.domains(),
+                    options.hmmerDomtbl(),
+                    options.domainDatabases()
             ).run();
 
             if (options.alphafoldResults() != null) {

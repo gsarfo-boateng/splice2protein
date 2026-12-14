@@ -2,6 +2,7 @@ package org.splice2protein.io;
 
 import org.splice2protein.model.ConsequenceResult;
 import org.splice2protein.model.ExpressionMetrics;
+import org.splice2protein.model.ResultAnnotations;
 import org.splice2protein.model.TranscriptPriority;
 
 import java.io.*;
@@ -46,7 +47,9 @@ public class OutputWriter implements AutoCloseable {
                 "reference_form","nmd_status","nmd_sensitive_form",
                 "dpsi_form","dpsi_direction","form1_dpsi_group2_minus_group1",
                 "flanks_match","nmd_form_dpsi_group2_minus_group1",
-                "form1_nmd_escape_flags","form2_nmd_escape_flags"
+                "form1_nmd_escape_flags","form2_nmd_escape_flags",
+                "alternative_form_annotated_transcripts",
+                "domain_sources","form1_domains","form2_domains","domains_changed","domain_changes"
         ));
         tsv.newLine();
 
@@ -68,6 +71,10 @@ public class OutputWriter implements AutoCloseable {
     }
 
     public void write(ConsequenceResult r, TranscriptPriority p) throws IOException {
+        write(r, p, ResultAnnotations.EMPTY);
+    }
+
+    public void write(ConsequenceResult r, TranscriptPriority p, ResultAnnotations a) throws IOException {
         ExpressionMetrics e = p.expression();
 
         List<String> x = List.of(
@@ -100,7 +107,10 @@ public class OutputWriter implements AutoCloseable {
                 lower(r.referenceForm()), lower(r.nmdStatus()), lower(r.nmdSensitiveForm()),
                 lower(r.dpsiForm()), lower(r.dpsiDirection()), s(r.form1DpsiGroup2MinusGroup1()),
                 s(p.flanksMatch()), s(r.nmdFormDpsiGroup2MinusGroup1()),
-                s(r.form1NmdEscapeFlags()), s(r.form2NmdEscapeFlags())
+                s(r.form1NmdEscapeFlags()), s(r.form2NmdEscapeFlags()),
+                s(a.alternativeFormAnnotatedTranscripts()),
+                s(a.domainSources()), s(a.form1Domains()), s(a.form2Domains()),
+                s(a.domainsChanged()), s(a.domainChanges())
         );
 
         tsv.write(String.join("\t", x));
@@ -138,13 +148,18 @@ public class OutputWriter implements AutoCloseable {
         priority.newLine();
     }
 
-    private void writeProtein(ConsequenceResult r, String form, String protein) throws IOException {
-        if (protein == null || protein.isBlank()) return;
-
-        String id = String.join("|",
+    /** The predicted_proteins.fasta header (without '>') of one form of a result. */
+    public static String fastaId(ConsequenceResult r, String form) {
+        return String.join("|",
                 clean(r.comparison()), clean(canonicalEventType(r.eventType())), clean(r.eventId()),
                 clean(r.geneSymbol()), clean(r.transcriptId()), clean(lower(form))
         );
+    }
+
+    private void writeProtein(ConsequenceResult r, String form, String protein) throws IOException {
+        if (protein == null || protein.isBlank()) return;
+
+        String id = fastaId(r, form);
 
         fasta.write(">" + id);
         fasta.newLine();
