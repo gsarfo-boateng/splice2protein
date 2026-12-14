@@ -48,6 +48,19 @@ At least one of `gene_id` or `gene_symbol` must be populated for each row.
 Accepted aliases include `chrom`/`chromosome`, `q_value`/`qvalue`/`padj`, and
 `delta_psi` for `dpsi`.
 
+## Optional dPSI convention columns
+
+Splice2Protein reports `form1_dpsi_group2_minus_group1`, the change in form1 usage from
+group 1 to group 2, on the same scale for every caller. For generic input it can only do
+this if you declare what your `dpsi` measures:
+
+| column | values |
+|---|---|
+| `dpsi_form` | `form1`, `form2`, or a form name: `inclusion`/`skipping` (SE), `long`/`short` (A5SS, A3SS), `exon1`/`exon2` (MXE, genomic order), `spliced`/`retained` (RI) |
+| `dpsi_direction` | `group2_minus_group1` or `group1_minus_group2` |
+
+Without them the oriented column is left empty and `dpsi` is passed through unchanged.
+
 ## Event-specific columns
 
 ### Skipped exon (`SE`)
@@ -56,6 +69,10 @@ Accepted aliases include `chrom`/`chromosome`, `q_value`/`qvalue`/`padj`, and
 exon_start
 exon_end
 ```
+
+Optional for `SE` and `MXE`: `upstream_exon_end` and `downstream_exon_start` (1-based), the two
+ends of the caller's skipping junction. When given (both or neither), transcripts that join the
+event's exon(s) to these flanking exons are preferred, and `flanks_match` reports the result.
 
 ### Alternative 5' splice site (`A5SS`)
 
@@ -107,7 +124,7 @@ all event-specific coordinate columns and leave irrelevant columns blank.
 See:
 
 ```text
-examples/generic_events.s2p.tsv
+tests/behaviour_tests.py (which writes a complete generic events table)
 ```
 
 ## Example command

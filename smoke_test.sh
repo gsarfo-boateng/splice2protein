@@ -15,7 +15,7 @@ cat > "$WORK/ref.fa" <<'FASTA'
 >chr1
 ATGATGATGATGATGATGATGATGATGATGATGATGATGATGATGATGATGATGATG
 FASTA
-printf 'chr1\t63\t6\t63\t64\n' > "$WORK/ref.fa.fai"
+printf 'chr1\t57\t6\t57\t58\n' > "$WORK/ref.fa.fai"
 
 cat > "$WORK/annotation.gtf" <<'GTF'
 chr1	test	transcript	1	51	.	+	.	gene_id "GENE1"; gene_name "GENE1"; transcript_id "TX1"; transcript_type "protein_coding"; tag "basic";
@@ -114,6 +114,21 @@ test -s "$LEAF/out/splice_protein_consequences.tsv"
 test -s "$LEAF/out/leafcutter_projection.tsv"
 grep -q $'A_B\tSE\tleafcutter:chr1:clu_1:SE:20-28' "$LEAF/out/splice_protein_consequences.tsv"
 grep -q $'projected\tSE\tGENE1\tGENE1' "$LEAF/out/leafcutter_projection.tsv"
+
+# --leafcutter-dpsi replaces --dpsi for LeafCutter input (the projected SE has |dpsi| = 0.25).
+for cut in 0.3 0.2; do
+  java -jar "$ROOT/target/splice2protein.jar" \
+    --format leafcutter --input "$LEAF" --comparison-name A_B \
+    --gtf "$WORK/annotation.gtf" --fasta "$WORK/ref.fa" --transcript-priority primary \
+    --dpsi 0.5 --leafcutter-dpsi "$cut" \
+    --out "$LEAF/out_cut_$cut" > /dev/null 2> "$LEAF/stderr_cut_$cut.txt"
+  grep -q $'dpsi_cutoff\t'"$cut" "$LEAF/out_cut_$cut/run_metadata.tsv"
+done
+if grep -q 'leafcutter:chr1:clu_1:SE:20-28' "$LEAF/out_cut_0.3/splice_protein_consequences.tsv"; then
+  echo "FAIL: --leafcutter-dpsi 0.3 should have filtered the |dpsi| = 0.25 event" >&2
+  exit 1
+fi
+grep -q 'leafcutter:chr1:clu_1:SE:20-28' "$LEAF/out_cut_0.2/splice_protein_consequences.tsv"
 echo "LeafCutter input regression test passed."
 
 PARTIAL="$WORK/partial_cds"
@@ -227,5 +242,13 @@ java -jar "$ROOT/target/splice2protein.jar" \
 test -s "$WORK/out_af3/structure/alphafold_summary.tsv"
 test -s "$WORK/out_af3/structure/alphafold_form_comparison.tsv"
 grep -q $'0.700000\t0.700000\t0.750000' "$WORK/out_af3/structure/alphafold_summary.tsv"
-grep -q 'confidence_comparison_only' "$WORK/out_af3/structure/alphafold_form_comparison.tsv"
+grep -q 'model_confidence_and_geometry_only' "$WORK/out_af3/structure/alphafold_form_comparison.tsv"
 echo "alphafold import regression test passed."
+
+# Behaviour tests: biological calls on designed transcripts (both strands, every event type,
+# NMD, transcript ranking, dPSI orientation, AlphaFold 3 import).
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$ROOT/tests/behaviour_tests.py" --jar "$ROOT/target/splice2protein.jar"
+else
+  echo "python3 not found: behaviour tests skipped"
+fi

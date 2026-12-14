@@ -310,3 +310,234 @@ Passing the regression suite establishes that the tested software paths behave a
 It does not establish that a predicted splice-derived protein is produced in vivo.
 
 Orthogonal biological validation can include long-read RNA sequencing, Ribo-seq, proteomics, targeted mass spectrometry, Western blotting, isoform-specific assays, or experimental structural measurements.
+
+## All-event-type synthetic truth-set validation
+
+Splice2Protein includes an additional synthetic biological truth set under:
+
+`validation/all_event_types/`
+
+Run:
+
+`bash validation/all_event_types/run.sh`
+
+The truth set validates all five canonical event classes on both transcript strands:
+
+| Event class | `+` strand | `-` strand |
+|---|---:|---:|
+| SE | pass | pass |
+| A5SS | pass | pass |
+| A3SS | pass | pass |
+| MXE | pass | pass |
+| RI | pass | pass |
+
+The fixtures use independently defined expected transcript and protein sequences rather
+than deriving expected outputs from the Splice2Protein implementation.
+
+The validator checks exact event and strand identity, splice-form names, transcript
+nucleotide lengths, coding-nucleotide differences, frame preservation, translation
+status, protein lengths, protein FASTA sequences, consequence classifications,
+consequence severity, transcript selection, CDS completeness, CDS phase-chain
+consistency, and absence of failed events.
+
+Current expected consequences are:
+
+- SE: `in_frame_deletion`, -9 nt
+- A5SS: `in_frame_deletion`, -3 nt
+- A3SS: `in_frame_deletion`, -3 nt
+- MXE: `in_frame_insertion`, +3 nt
+- RI: `in_frame_insertion`, +6 nt
+
+Each result is tested independently on both `+` and `-` strands.
+
+This first truth-set layer primarily validates event geometry, strand orientation,
+isoform reconstruction, translation, coding-length differences, and in-frame
+consequence classification.
+
+It does not yet constitute exhaustive validation of frameshift, NMD, start-codon,
+stop-loss, UTR-only, or other boundary-condition behavior. Those cases form the
+next-stage validation layer.
+
+## Consequence-classification edge-case truth set
+
+A second synthetic truth set is maintained under:
+
+`validation/consequence_edge_cases/`
+
+Run:
+
+`bash validation/consequence_edge_cases/run.sh`
+
+This suite complements the all-event-type geometry truth set by testing consequence
+classification and classifier precedence.
+
+Current validated cases include:
+
+| Case | Expected consequence |
+|---|---|
+| frameshift | `frameshift` |
+| premature stop meeting NMD rule | `predicted_nmd` |
+| start-codon removal | `start_codon_disruption` |
+| stop-codon removal | `possible_stop_loss_or_extended_orf` |
+| 5' UTR event, `+` strand | `utr_only` |
+| 5' UTR event, `-` strand | `utr_only` |
+| 3' UTR event, `+` strand | `utr_only` |
+| 3' UTR event, `-` strand | `utr_only` |
+| splice change without protein alteration | `no_predicted_protein_change` |
+| partial 5' CDS | `in_frame_deletion` |
+| partial 3' CDS | `in_frame_deletion` |
+| partial CDS at both ends | `in_frame_deletion` |
+| equal-length coding replacement | `in_frame_sequence_change` |
+
+The validation checks exact expected output fields and independently specified protein
+sequences where translation is assessable.
+
+The suite also verifies important classification precedence rules:
+
+- predicted NMD takes precedence over a generic frameshift label when the reconstructed
+  premature termination codon satisfies the implemented NMD criterion;
+- partial-CDS events are classified from the locally resolvable coding change rather
+  than being overinterpreted as stop-loss events;
+- UTR location takes precedence over downstream protein-change classification.
+
+Together with `validation/all_event_types/`, the synthetic validation suite now tests
+both canonical splice-event reconstruction and major protein-consequence
+classification paths.
+
+These synthetic tests do not replace validation against real annotated transcripts,
+known reference proteins, experimentally supported isoforms, or independent biological
+datasets.
+
+## Real-reference GENCODE protein validation
+
+A third validation layer uses matched real-reference annotation, genome sequence, and
+official protein translations.
+
+The current validation was performed with:
+
+- GENCODE v49 human annotation;
+- GRCh38 primary-assembly genome FASTA;
+- GENCODE v49 protein-coding transcript translations.
+
+The suite is maintained under:
+
+`validation/real_reference/`
+
+Run:
+
+`bash validation/real_reference/run.sh`
+
+The validator selects a deterministic panel of 30 complete protein-coding transcripts:
+
+| Transcript complexity | `+` strand | `-` strand |
+|---|---:|---:|
+| simple, 3-5 exons | 5 | 5 |
+| moderate, 6-10 exons | 5 | 5 |
+| complex, >=11 exons | 5 | 5 |
+
+The selected transcripts span proteins from small multi-exon proteins through complex
+transcripts including proteins greater than 1,000 amino acids.
+
+For every candidate transcript, an independent Python implementation first reconstructs
+the native transcript directly from the reference genome and GTF. A transcript is
+admitted to the panel only when that independently reconstructed protein exactly matches
+the official GENCODE protein translation.
+
+Splice2Protein is then run against a mini-GTF containing only the selected transcript
+models. The native inclusion form generated by Splice2Protein is compared against both
+independent references.
+
+The strict validation criterion is:
+
+`Splice2Protein protein == independent genome/GTF protein == official GENCODE protein`
+
+Current result:
+
+**30 of 30 tested transcripts passed with exact amino-acid sequence identity.**
+
+This included:
+
+- 15 positive-strand transcripts;
+- 15 negative-strand transcripts;
+- 10 simple transcript models;
+- 10 moderate-complexity transcript models;
+- 10 complex transcript models.
+
+The real-reference layer therefore provides direct validation of native transcript
+reconstruction, strand orientation, genomic sequence extraction, CDS/start-codon
+interpretation, and protein translation on real GENCODE transcript structures.
+
+This validation does not by itself establish the biological correctness of every
+splice-altered isoform produced from real differential-splicing datasets. Validation of
+real observed alternative-splicing events is maintained as a separate next-stage test.
+
+## Real observed rMATS event validation
+
+A fourth validation layer tests Splice2Protein against real experimentally observed
+alternative-splicing events.
+
+A private local human rMATS JCEC dataset was used for development QA with fixed
+significance criteria. The underlying dataset, selected event rows, and derived
+event-level outputs are not distributed with this repository.
+
+- FDR <= 0.05
+- absolute IncLevelDifference >= 0.10
+
+The validation suite is maintained under:
+
+`validation/real_rmats_events/`
+
+Run:
+
+`bash validation/real_rmats_events/run.sh`
+
+A deterministic panel of 30 clean coding events was selected:
+
+| Event type | Events |
+|---|---:|
+| SE | 10 |
+| A5SS | 5 |
+| A3SS | 5 |
+| MXE | 5 |
+| RI | 5 |
+| **Total** | **30** |
+
+Each selected event was required to map cleanly to a complete GENCODE v49
+protein-coding transcript. The native transcript was independently reconstructed from
+GRCh38 and required to reproduce the official GENCODE protein before the event was
+accepted into the truth set.
+
+For each event, both splice forms were then reconstructed independently from the raw
+rMATS coordinates, GENCODE transcript structure, and GRCh38 genomic sequence.
+
+Splice2Protein was run separately through its native rMATS JCEC adapter using the same
+30 raw event rows.
+
+Current result:
+
+**30 of 30 real rMATS events matched the independently reconstructed truth set.**
+
+Exact agreement was obtained for:
+
+- 10/10 SE events;
+- 5/5 A5SS events;
+- 5/5 A3SS events;
+- 5/5 MXE events;
+- 5/5 RI events.
+
+Both reconstructed protein sequences and predicted consequence classifications matched
+for every tested event.
+
+The independently derived consequence set contained:
+
+- 12 `in_frame_deletion` events;
+- 3 `in_frame_insertion` events;
+- 15 `predicted_nmd` events.
+
+This layer directly validates the rMATS JCEC input adapter, event-coordinate
+interpretation, real-transcript splice-form reconstruction, protein translation, coding
+length differences, frame assessment, NMD prediction, and final consequence
+classification on experimentally observed splicing calls.
+
+The result remains a curated benchmark rather than exhaustive validation of every
+possible real-world annotation or event configuration.

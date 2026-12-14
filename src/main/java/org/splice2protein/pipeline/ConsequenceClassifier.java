@@ -110,6 +110,39 @@ public class ConsequenceClassifier {
         );
     }
 
+    /**
+     * NMD status of the two forms under the 50-nt rule.
+     *
+     * @return form1_only, form2_only, both, neither, or not_assessable
+     */
+    public static String nmdStatus(Boolean nmd1, Boolean nmd2) {
+        if (nmd1 == null || nmd2 == null) return "not_assessable";
+        if (nmd1 && nmd2) return "both";
+        if (nmd1) return "form1_only";
+        if (nmd2) return "form2_only";
+        return "neither";
+    }
+
+    /** Name of the single NMD-sensitive form, or null when zero or both forms are sensitive. */
+    public static String nmdSensitiveForm(String nmdStatus, String form1Name, String form2Name) {
+        return switch (nmdStatus) {
+            case "form1_only" -> form1Name;
+            case "form2_only" -> form2Name;
+            default -> null;
+        };
+    }
+
+    /**
+     * Classify the predicted consequence of one event on one transcript.
+     *
+     * NMD is called only when the event changes NMD sensitivity (exactly one form is
+     * sensitive). When the annotated transcript is itself NMD-sensitive, both forms are,
+     * and the event is classified by its effect on the protein instead; nmd_status
+     * reports "both". NMD is evaluated before the UTR short-circuit because UTR events
+     * (for example, 3'UTR introns) can create or remove the junction that triggers it.
+     *
+     * @param referenceForm name of the form that equals the annotated transcript
+     */
     public static String classify(
             String cdsLocation,
             TranslationResult tr1,
@@ -118,9 +151,11 @@ public class ConsequenceClassifier {
             Boolean nmd1,
             Boolean nmd2,
             boolean cdsStartComplete,
-            boolean cdsEndComplete
+            boolean cdsEndComplete,
+            String eventType,
+            String form1Name,
+            String referenceForm
     ) {
-        if (cdsLocation.equals("5utr") || cdsLocation.equals("3utr")) return "utr_only";
         if (cdsLocation.equals("noncoding_transcript")) return "noncoding_transcript";
 
         if (cdsStartComplete
@@ -129,13 +164,16 @@ public class ConsequenceClassifier {
             return "start_codon_disruption";
         }
 
-        if (Boolean.TRUE.equals(nmd1) || Boolean.TRUE.equals(nmd2)) {
+        String nmd = nmdStatus(nmd1, nmd2);
+        if (nmd.equals("form1_only") || nmd.equals("form2_only")) {
             return "predicted_nmd";
         }
 
+        if (cdsLocation.equals("5utr") || cdsLocation.equals("3utr")) return "utr_only";
+
         boolean partialCds = !cdsStartComplete || !cdsEndComplete;
         if (partialCds) {
-            return classifyLocalCdsChange(c);
+            return classifyLocalCdsChange(c, eventType);
         }
 
         if ("no_stop_found".equals(tr1.status()) || "no_stop_found".equals(tr2.status())) {
@@ -151,23 +189,38 @@ public class ConsequenceClassifier {
         }
 
         if ("in_frame_protein_change".equals(c.baseConsequence())) {
-            return inFrameConsequence(c);
-        }
-
-        if ("altered_protein_sequence".equals(c.baseConsequence())) {
-            return "altered_protein_sequence";
+            Integer deviation = alternativeFormLengthDeviation(c, form1Name, referenceForm);
+            if (deviation != null && deviation < 0) return "in_frame_premature_stop";
+            if (deviation != null && deviation > 0) return "possible_stop_loss_or_extended_orf";
+            return inFrameConsequence(c, eventType);
         }
 
         return "altered_protein_sequence";
     }
 
-    private static String classifyLocalCdsChange(Comparison c) {
+    /**
+     * For a frame-preserving event, how many residues longer (+) or shorter (-) the
+     * reconstructed (non-reference) protein is than a simple in-frame insertion or
+     * deletion of cdsNtLengthDifference / 3 residues would give. Negative means a stop
+     * codon was introduced; positive means the annotated stop was lost or bypassed.
+     */
+    public static Integer alternativeFormLengthDeviation(Comparison c, String form1Name, String referenceForm) {
+        if (c.proteinLengthDifference() == null || c.cdsNtLengthDifference() == null) return null;
+        if (Math.floorMod(c.cdsNtLengthDifference(), 3) != 0) return null;
+
+        int expected = c.cdsNtLengthDifference() / 3;           // form2 - form1, in residues
+        int actual = c.proteinLengthDifference();               // form2 - form1, in residues
+        boolean referenceIsForm2 = referenceForm != null && !referenceForm.equals(form1Name);
+        return referenceIsForm2 ? expected - actual : actual - expected;
+    }
+
+    private static String classifyLocalCdsChange(Comparison c, String eventType) {
         if ("frameshift_candidate".equals(c.baseConsequence())) {
             return "frameshift";
         }
 
         if ("in_frame_protein_change".equals(c.baseConsequence())) {
-            return inFrameConsequence(c);
+            return inFrameConsequence(c, eventType);
         }
 
         if ("protein_sequence_unchanged".equals(c.baseConsequence())) {
@@ -177,7 +230,10 @@ public class ConsequenceClassifier {
         return "altered_protein_sequence";
     }
 
-    private static String inFrameConsequence(Comparison c) {
+    private static String inFrameConsequence(Comparison c, String eventType) {
+        // Mutually exclusive exons swap one segment for another, whatever their lengths.
+        if ("MXE".equalsIgnoreCase(eventType)) return "in_frame_substitution";
+
         Integer codingDelta = c.cdsNtLengthDifference();
         if (codingDelta != null) {
             if (codingDelta < 0) return "in_frame_deletion";
@@ -197,10 +253,12 @@ public class ConsequenceClassifier {
             case "start_codon_disruption",
                  "predicted_nmd",
                  "frameshift",
+                 "in_frame_premature_stop",
                  "possible_stop_loss_or_extended_orf" -> "high";
 
             case "in_frame_deletion",
                  "in_frame_insertion",
+                 "in_frame_substitution",
                  "in_frame_sequence_change",
                  "altered_protein_sequence" -> "moderate";
 

@@ -21,6 +21,7 @@ public final class CliOptions {
             "--out",
             "--fdr",
             "--dpsi",
+            "--leafcutter-dpsi",
             "--transcript-priority",
             "--sample-sheet",
             "--salmon-dir",
@@ -35,6 +36,7 @@ public final class CliOptions {
             "--rscript",
             "--structure-format",
             "--structure-min-aa",
+            "--structure-seeds",
             "--alphafold-results"
     );
 
@@ -61,9 +63,11 @@ public final class CliOptions {
 
     private double fdr = 0.05;
     private double dpsi = 0.10;
+    private Double leafcutterDpsi = null;
     private double minTpm = 1.0;
     private int minReplicates = 2;
     private int structureMinAa = 30;
+    private int structureSeeds = 1;
 
     private String rscript = "Rscript";
     private String plotPalette = "splice2protein";
@@ -182,9 +186,13 @@ public final class CliOptions {
 
         out.fdr = parseDouble(values.get("--fdr"), out.fdr, "--fdr");
         out.dpsi = parseDouble(values.get("--dpsi"), out.dpsi, "--dpsi");
+        if (values.containsKey("--leafcutter-dpsi")) {
+            out.leafcutterDpsi = parseDouble(values.get("--leafcutter-dpsi"), 0.0, "--leafcutter-dpsi");
+        }
         out.minTpm = parseDouble(values.get("--min-tpm"), out.minTpm, "--min-tpm");
         out.minReplicates = parseInt(values.get("--min-replicates"), out.minReplicates, "--min-replicates");
         out.structureMinAa = parseInt(values.get("--structure-min-aa"), out.structureMinAa, "--structure-min-aa");
+        out.structureSeeds = parseInt(values.get("--structure-seeds"), out.structureSeeds, "--structure-seeds");
 
         if (values.containsKey("--rscript")) out.rscript = values.get("--rscript");
         if (values.containsKey("--plot-palette")) out.plotPalette = values.get("--plot-palette").trim().toLowerCase(Locale.ROOT);
@@ -202,9 +210,11 @@ public final class CliOptions {
 
         if (fdr < 0 || fdr > 1) throw new IllegalArgumentException("--fdr must be between 0 and 1");
         if (dpsi < 0) throw new IllegalArgumentException("--dpsi must be >= 0");
+        if (leafcutterDpsi != null && leafcutterDpsi < 0) throw new IllegalArgumentException("--leafcutter-dpsi must be >= 0");
         if (minTpm < 0) throw new IllegalArgumentException("--min-tpm must be >= 0");
         if (minReplicates < 1) throw new IllegalArgumentException("--min-replicates must be >= 1");
         if (structureMinAa < 1) throw new IllegalArgumentException("--structure-min-aa must be >= 1");
+        if (structureSeeds < 1 || structureSeeds > 100) throw new IllegalArgumentException("--structure-seeds must be between 1 and 100");
         if (!Set.of("splice2protein", "okabe_ito", "viridis", "custom").contains(plotPalette)) {
             throw new IllegalArgumentException(
                     "--plot-palette must be one of: splice2protein, okabe_ito, viridis, custom"
@@ -261,6 +271,8 @@ public final class CliOptions {
         out.println("filtering:");
         out.println("      --fdr <number>             fdr cutoff [0.05]");
         out.println("      --dpsi <number>            absolute delta psi cutoff [0.10]");
+        out.println("      --leafcutter-dpsi <number> cutoff for leafcutter projections, whose junction-usage dpsi");
+        out.println("                                 is on a smaller scale than exon psi [--dpsi]");
         out.println();
         out.println("transcript prioritization:");
         out.println("      --transcript-priority <mode>");
@@ -281,6 +293,7 @@ public final class CliOptions {
         out.println("      --structure-prep           write structure candidates and alphafold inputs");
         out.println("      --structure-format <mode>  fasta, alphafold3, or both [both]");
         out.println("      --structure-min-aa <int>   minimum length for both protein forms [30]");
+        out.println("      --structure-seeds <int>    model seeds per alphafold 3 job (seeds 1..n) [1]");
         out.println("      --structure-include-nmd    include predicted nmd events as low-priority candidates");
         out.println("      --alphafold-results <dir>  import alphafold 3 confidence outputs after preparation");
         out.println();
@@ -352,9 +365,16 @@ public final class CliOptions {
     public Main.StructureFormat structureFormat() { return structureFormat; }
     public double fdr() { return fdr; }
     public double dpsi() { return dpsi; }
+    public Double leafcutterDpsi() { return leafcutterDpsi; }
+
+    /** The |dpsi| cutoff applied to this run: --leafcutter-dpsi for LeafCutter input when given, else --dpsi. */
+    public double effectiveDpsi() {
+        return format == Main.InputFormat.leafcutter && leafcutterDpsi != null ? leafcutterDpsi : dpsi;
+    }
     public double minTpm() { return minTpm; }
     public int minReplicates() { return minReplicates; }
     public int structureMinAa() { return structureMinAa; }
+    public int structureSeeds() { return structureSeeds; }
     public String rscript() { return rscript; }
     public String plotPalette() { return plotPalette; }
     public String plotColors() { return plotColors; }

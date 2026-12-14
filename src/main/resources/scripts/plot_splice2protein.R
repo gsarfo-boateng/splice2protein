@@ -48,8 +48,38 @@ if (palette_name == "custom") {
 }
 
 colour_values <- function(values) {
-  values <- unique(as.character(values))
+  values <- sort(unique(as.character(values)))
+  if (length(values) > length(plot_colors)) {
+    warning("more categories (", length(values), ") than palette colours (", length(plot_colors), "); colours repeat")
+  }
   stats::setNames(rep(plot_colors, length.out = length(values)), values)
+}
+
+# Fixed colours, so a consequence or severity has the same colour in every figure and run.
+# Consequences are grouped by severity: high = reds/browns, moderate = blues/purples,
+# low = greys. --palette applies to event types and the report accent only.
+consequence_colors <- c(
+  predicted_nmd = "#67001F",
+  frameshift = "#B2182B",
+  in_frame_premature_stop = "#D6604D",
+  start_codon_disruption = "#F4A582",
+  possible_stop_loss_or_extended_orf = "#8C510A",
+  in_frame_deletion = "#2166AC",
+  in_frame_insertion = "#4393C3",
+  in_frame_substitution = "#5E3C99",
+  in_frame_sequence_change = "#92C5DE",
+  altered_protein_sequence = "#B2ABD2",
+  no_predicted_protein_change = "#636363",
+  utr_only = "#A6A6A6",
+  noncoding_transcript = "#D9D9D9"
+)
+severity_levels <- c("high", "moderate", "low", "unclassified")
+severity_colors <- c(high = "#B2182B", moderate = "#F4A582", low = "#92C5DE", unclassified = "#BDBDBD")
+
+fixed_values <- function(values, map) {
+  values <- unique(as.character(values))
+  extra <- setdiff(values, names(map))
+  c(map, stats::setNames(rep("#000000", length(extra)), extra))
 }
 
 s2p_theme <- function() {
@@ -84,60 +114,118 @@ key <- paste(pri$comparison, pri$event_type, pri$event_id, sep = "\t")
 candidate_counts <- data.frame(key = key) |>
   count(key, name = "candidate_transcripts")
 
+# One row per event: its top-ranked selected transcript. In --transcript-priority all/top3,
+# events in genes with many isoforms would otherwise be counted several times.
+con$event_key <- paste(con$comparison, con$event_type, con$event_id, sep = "\t")
+if ("transcript_priority_rank" %in% names(con)) {
+  ev <- con |>
+    group_by(event_key) |>
+    slice_min(transcript_priority_rank, n = 1, with_ties = FALSE) |>
+    ungroup()
+} else {
+  ev <- con |> distinct(event_key, .keep_all = TRUE)
+}
+mode_note <- paste0(
+  "n = ", nrow(ev), " events",
+  if ("priority_mode" %in% names(con)) paste0("; priority mode: ", paste(unique(con$priority_mode), collapse = ", ")) else ""
+)
+integer_breaks <- function(lims) {
+  b <- pretty(lims)
+  b[b == round(b)]
+}
+count_label <- "events (top-ranked transcript per event)"
+
 plots <- list()
 
-p1_df <- con |>
+p1_df <- ev |>
   count(predicted_consequence, sort = TRUE, name = "count")
 plots[["consequence_summary"]] <- ggplot(
   p1_df,
   aes(x = reorder(predicted_consequence, count), y = count, fill = predicted_consequence)
 ) +
-  geom_col(width = 0.76, show.legend = FALSE) + coord_flip() +
-  scale_fill_manual(values = colour_values(p1_df$predicted_consequence)) +
-  labs(title = "predicted protein consequences", x = NULL, y = "event-transcript predictions") +
+  geom_col(width = 0.76, show.legend = FALSE, colour = "#4D4D4D", linewidth = 0.25) + coord_flip() +
+  scale_fill_manual(values = fixed_values(p1_df$predicted_consequence, consequence_colors)) +
+  labs(title = "predicted protein consequences", subtitle = mode_note, x = NULL, y = count_label) +
   s2p_theme()
 
-p2_df <- con |>
-  count(severity, sort = TRUE, name = "count")
+p2_df <- ev |>
+  count(severity, name = "count") |>
+  mutate(severity = factor(severity, levels = rev(union(severity_levels, unique(severity)))))
 plots[["severity_summary"]] <- ggplot(
   p2_df,
-  aes(x = reorder(severity, count), y = count, fill = severity)
+  aes(x = severity, y = count, fill = severity)
 ) +
-  geom_col(width = 0.76, show.legend = FALSE) + coord_flip() +
-  scale_fill_manual(values = colour_values(p2_df$severity)) +
-  labs(title = "consequence severity", x = NULL, y = "event-transcript predictions") +
+  geom_col(width = 0.76, show.legend = FALSE, colour = "#4D4D4D", linewidth = 0.25) + coord_flip() +
+  scale_fill_manual(values = fixed_values(levels(p2_df$severity), severity_colors)) +
+  labs(title = "consequence severity", subtitle = mode_note, x = NULL, y = count_label) +
   s2p_theme()
 
-p3_df <- con |>
+p3_df <- ev |>
   count(event_type, predicted_consequence, name = "count") |>
   group_by(event_type) |>
   mutate(percent = 100 * count / sum(count)) |>
   ungroup()
+# One small bar chart per event type, consequences named on the shared axis, so that
+# categories are told apart by position and label, not by colour alone.
+p3_df <- p3_df |>
+  mutate(predicted_consequence = factor(
+    predicted_consequence,
+    levels = rev(union(names(consequence_colors), unique(as.character(predicted_consequence))))
+  ))
+n_by_type <- ev |> count(event_type, name = "n")
+p3_df <- p3_df |>
+  left_join(n_by_type, by = "event_type") |>
+  mutate(panel = paste0(event_type, " (n = ", n, ")"))
 plots[["consequence_by_event_type"]] <- ggplot(
   p3_df,
-  aes(x = event_type, y = percent, fill = predicted_consequence)
+  aes(x = predicted_consequence, y = percent, fill = predicted_consequence)
 ) +
-  geom_col(width = 0.76) +
-  scale_fill_manual(values = colour_values(p3_df$predicted_consequence)) +
-  labs(title = "protein consequences by splicing event type", x = "event type", y = "percent", fill = "consequence") +
+  geom_col(width = 0.76, show.legend = FALSE, colour = "#4D4D4D", linewidth = 0.25) + coord_flip() +
+  facet_wrap(~panel, nrow = 1) +
+  scale_fill_manual(values = fixed_values(levels(p3_df$predicted_consequence), consequence_colors)) +
+  scale_x_discrete(drop = TRUE) +
+  scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+  labs(title = "protein consequences by splicing event type", subtitle = mode_note,
+       x = NULL, y = "percent of events of that type") +
   s2p_theme() +
-  theme(legend.position = "right")
+  theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
+        panel.spacing.x = grid::unit(0.6, "lines"))
 
 plots[["transcript_ambiguity"]] <- ggplot(candidate_counts, aes(x = candidate_transcripts)) +
   geom_histogram(binwidth = 1, boundary = 0.5, fill = plot_colors[[1]], colour = "white", linewidth = 0.35) +
-  labs(title = "compatible transcript ambiguity", x = "compatible transcripts per event", y = "events") +
+  scale_x_continuous(breaks = integer_breaks) +
+  scale_y_continuous(breaks = integer_breaks) +
+  labs(title = "compatible transcript ambiguity", subtitle = paste0("n = ", nrow(candidate_counts), " events"),
+       x = "compatible transcripts per event", y = "events") +
   s2p_theme()
 
-scatter_df <- con |>
-  filter(!is.na(protein_length_difference)) |>
-  mutate(abs_protein_length_difference = abs(protein_length_difference))
+# Prefer the oriented dPSI (form1 usage, group2 - group1), which has one sign convention for
+# every caller; fall back to the caller's own dpsi only if no row has it.
+has_oriented <- "form1_dpsi_group2_minus_group1" %in% names(ev) &&
+  any(!is.na(suppressWarnings(as.numeric(ev$form1_dpsi_group2_minus_group1))))
+scatter_df <- ev |>
+  mutate(
+    x_dpsi = if (has_oriented) suppressWarnings(as.numeric(form1_dpsi_group2_minus_group1)) else dpsi,
+    abs_protein_length_difference = abs(protein_length_difference)
+  )
+n_before <- nrow(scatter_df)
+scatter_df <- scatter_df |> filter(!is.na(x_dpsi), !is.na(abs_protein_length_difference))
+if (nrow(scatter_df) < n_before) {
+  message("[splice2protein plot] dpsi scatter: ", n_before - nrow(scatter_df),
+          " event(s) without an oriented dpsi or a translated protein were left out")
+}
+x_label <- if (has_oriented) "change in form1 usage, group 2 - group 1" else "dpsi (caller's own sign convention)"
 plots[["dpsi_vs_protein_length_change"]] <- ggplot(
   scatter_df,
-  aes(x = dpsi, y = abs_protein_length_difference, colour = event_type)
+  aes(x = x_dpsi, y = abs_protein_length_difference, colour = event_type)
 ) +
+  geom_vline(xintercept = 0, colour = "#BDBDBD", linewidth = 0.4) +
   geom_point(alpha = 0.78, size = 2.2) +
   scale_colour_manual(values = colour_values(scatter_df$event_type)) +
-  labs(title = "splicing magnitude versus protein length change", x = "dpsi", y = "absolute protein length change (aa)", colour = "event type") +
+  labs(title = "splicing change versus protein length change",
+       subtitle = paste0("n = ", nrow(scatter_df), " of ", nrow(ev), " events plotted",
+                         sub("^n = [0-9]+ events", "", mode_note)),
+       x = x_label, y = "absolute protein length change (aa)", colour = "event type") +
   s2p_theme()
 
 save_plot <- function(name, plot, ext) {
@@ -175,7 +263,8 @@ svg_fragment <- function(plot) {
 }
 
 write_html <- function() {
-  n_events <- nrow(con)
+  n_rows <- nrow(con)
+  n_events <- nrow(ev)
   n_candidates <- nrow(pri)
   n_genes <- if ("gene_symbol" %in% names(con)) length(unique(con$gene_symbol)) else NA_integer_
   n_ready <- NA_integer_
@@ -188,7 +277,8 @@ write_html <- function() {
 
   cards <- paste0(
     "<div class='cards'>",
-    "<div><b>", n_events, "</b><span>consequence rows</span></div>",
+    "<div><b>", n_events, "</b><span>events</span></div>",
+    "<div><b>", n_rows, "</b><span>event-transcript rows</span></div>",
     "<div><b>", n_candidates, "</b><span>transcript candidates</span></div>",
     "<div><b>", n_genes, "</b><span>genes</span></div>",
     if (!is.na(n_ready)) paste0("<div><b>", n_ready, "</b><span>structure-ready events</span></div>") else "",

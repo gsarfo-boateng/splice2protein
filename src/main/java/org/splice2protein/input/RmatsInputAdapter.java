@@ -31,6 +31,16 @@ public class RmatsInputAdapter implements SpliceEventInputAdapter {
     ) throws Exception {
 
         List<Path> files = discoverInputFiles(input, countMode);
+        boolean both = countMode == Main.CountMode.BOTH;
+        if (both) {
+            // JCEC first, so an event significant in both tables keeps its JCEC statistics.
+            files = files.stream()
+                    .sorted(Comparator.comparingInt((Path p) -> isJcec(p) ? 0 : 1)
+                            .thenComparing(Comparator.naturalOrder()))
+                    .toList();
+        }
+        Set<String> seen = new HashSet<>();
+        long duplicates = 0;
 
         System.err.println("count mode: " + countMode.name().toLowerCase(Locale.ROOT));
         System.err.println("splicing result files discovered: " + files.size());
@@ -47,15 +57,28 @@ public class RmatsInputAdapter implements SpliceEventInputAdapter {
                     + " | " + countTypeFromFilename(file.getFileName().toString()).toLowerCase(Locale.ROOT)
             );
 
-            events.addAll(
-                    RmatsParser.read(
-                            file,
-                            eventType,
-                            comparison,
-                            fdrCutoff,
-                            dpsiCutoff
-                    )
+            List<? extends SpliceEvent> fromFile = RmatsParser.read(
+                    file,
+                    eventType,
+                    comparison,
+                    fdrCutoff,
+                    dpsiCutoff
             );
+
+            if (!both) {
+                events.addAll(fromFile);
+                continue;
+            }
+            for (SpliceEvent e : fromFile) {
+                String key = file.getParent().toAbsolutePath().normalize() + "\t" + eventType + "\t" + e.id();
+                if (seen.add(key)) events.add(e);
+                else duplicates++;
+            }
+        }
+
+        if (both) {
+            System.err.println("count mode both: events significant in either JC or JCEC are kept once; "
+                    + duplicates + " significant in both kept with their JCEC statistics");
         }
 
         return events;

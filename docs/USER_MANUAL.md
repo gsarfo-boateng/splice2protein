@@ -139,6 +139,7 @@ Core filtering defaults:
 |---|---:|---|
 | `--fdr` | `0.05` | Maximum adjusted significance value |
 | `--dpsi` | `0.10` | Minimum absolute delta PSI/effect size |
+| `--leafcutter-dpsi` | `--dpsi` | Minimum absolute dPSI for LeafCutter input, whose junction-usage values are smaller than exon PSI changes |
 
 ## 6. Supported input formats
 
@@ -188,7 +189,8 @@ jc
 both
 ```
 
-`auto` prefers JCEC when both JCEC and JC tables are available for the same event class.
+`auto` prefers JCEC when both JCEC and JC tables are available for the same event class. `both` keeps events
+significant in either table and reports each event once, with its JCEC statistics when it is significant in both.
 
 ### 6.2 SUPPA2
 
@@ -416,21 +418,25 @@ Relevant output fields include CDS completeness, translation confidence, NMD ass
 
 ## 10. Predicted consequence categories
 
-Current generated consequence vocabulary includes categories such as:
+Each event-transcript pair gets one consequence. They are assigned in this order (the first that applies wins):
 
-```text
-noncoding_transcript
-utr_only
-no_predicted_protein_change
-in_frame_deletion
-in_frame_insertion
-in_frame_sequence_change
-altered_protein_sequence
-frameshift
-start_codon_disruption
-possible_stop_loss_or_extended_orf
-predicted_nmd
-```
+| consequence | severity | meaning |
+|---|---|---|
+| `noncoding_transcript` | unclassified | the selected transcript has no annotated CDS |
+| `start_codon_disruption` | high | one form loses the annotated start codon |
+| `predicted_nmd` | high | exactly one form is NMD-sensitive under the 50-nt rule (the event changes NMD sensitivity); `nmd_sensitive_form` names it |
+| `utr_only` | low | the event lies wholly in a UTR and does not change NMD sensitivity |
+| `possible_stop_loss_or_extended_orf` | high | no stop codon is reached, or a frame-preserving event makes the protein longer than a plain insertion/deletion would (the annotated stop is lost or bypassed) |
+| `no_predicted_protein_change` | low | the two proteins are identical |
+| `frameshift` | high | the coding-length change is not a multiple of 3 |
+| `in_frame_premature_stop` | high | the change is a multiple of 3 but the reconstructed protein ends early (a stop codon in the inserted or joined sequence) |
+| `in_frame_substitution` | moderate | a frame-preserving MXE swap |
+| `in_frame_deletion` / `in_frame_insertion` | moderate | a plain in-frame loss or gain of coding sequence |
+| `in_frame_sequence_change`, `altered_protein_sequence` | moderate | other protein changes |
+
+When the annotated transcript is itself NMD-sensitive (for example, it has a 3'UTR intron), both forms are, the
+event does not change NMD sensitivity, and it is classified by its protein effect; `nmd_status` is then `both`.
+The 50-nt rule is a heuristic: premature stops close to the start codon or in long exons often escape NMD.
 
 Generated status/severity vocabulary is lowercase.
 
@@ -458,6 +464,24 @@ run_metadata.tsv
 ```
 
 ### `splice_protein_consequences.tsv`
+
+Additional columns (at the end of the table):
+
+| column | meaning |
+|---|---|
+| `reference_form` | the form whose exon structure is the annotated transcript; the other form is reconstructed |
+| `nmd_status` | `form1_only`, `form2_only`, `both`, `neither` or `not_assessable` |
+| `nmd_sensitive_form` | the single NMD-sensitive form, when there is one |
+| `dpsi_form` | the form whose usage the caller's dPSI measures |
+| `dpsi_direction` | `group1_minus_group2` (rMATS) or `group2_minus_group1` (SUPPA2, LeafCutter) |
+| `form1_dpsi_group2_minus_group1` | change in form1 usage from group 1 to group 2, on the same scale for every caller; empty when the convention is unknown |
+| `flanks_match` | SE/MXE: `true` when the transcript joins the event's exon(s) to the caller's flanking exons, `false` when not, empty when the caller gave no flanks |
+| `nmd_form_dpsi_group2_minus_group1` | change in usage of the NMD-sensitive form from group 1 to group 2 (positive: the NMD-sensitive form rises in group 2); only when exactly one form is NMD-sensitive and the dPSI convention is known |
+| `form1_nmd_escape_flags`, `form2_nmd_escape_flags` | for a form the 50-nt rule calls NMD-sensitive: `start_proximal_ptc` (stop codon begins < 200 coding nt after the start codon) and/or `long_exon_ptc` (stop codon in an exon > 400 nt); PTCs in these positions often escape NMD (Lindeboom et al. 2016, Nat Genet). Flags do not change the call |
+
+For rMATS MXE events on the minus strand, rMATS reports inclusion of the 2nd exon; `dpsi_form` records this.
+LeafCutter-derived values measure junction usage within a cluster, which is not on the same scale as exon PSI;
+`--leafcutter-dpsi` sets a separate cutoff for them.
 
 Selected event-transcript consequence predictions, including event identity, transcript identity, filtering values, reconstructed protein properties, consequence class, severity, CDS/translation-confidence information, and NMD-related fields.
 

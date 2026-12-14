@@ -3,6 +3,7 @@ package org.splice2protein.priority;
 import org.splice2protein.Main;
 import org.splice2protein.expression.SalmonExpressionIndex;
 import org.splice2protein.model.*;
+import org.splice2protein.pipeline.IsoformBuilder;
 
 import java.io.IOException;
 import java.util.*;
@@ -28,7 +29,7 @@ public class TranscriptPrioritizer {
                     ? expressionIndex.metrics(event.comparison(), tx.transcriptId)
                     : ExpressionMetrics.unavailable(minimumTpm, minimumReplicates);
 
-            ranked.add(new RankedTranscript(tx, expression, 0, false));
+            ranked.add(new RankedTranscript(tx, expression, 0, false, IsoformBuilder.flanksMatch(event, tx)));
         }
 
         Comparator<RankedTranscript> comparator = rankByExpression
@@ -40,7 +41,7 @@ public class TranscriptPrioritizer {
         List<RankedTranscript> numbered = new ArrayList<>(ranked.size());
         for (int i = 0; i < ranked.size(); i++) {
             RankedTranscript x = ranked.get(i);
-            numbered.add(new RankedTranscript(x.transcript(), x.expression(), i + 1, false));
+            numbered.add(new RankedTranscript(x.transcript(), x.expression(), i + 1, false, x.flanksMatch()));
         }
 
         Set<String> selectedIds = select(numbered, mode);
@@ -51,7 +52,8 @@ public class TranscriptPrioritizer {
                     x.transcript(),
                     x.expression(),
                     x.rank(),
-                    selectedIds.contains(x.transcript().transcriptId)
+                    selectedIds.contains(x.transcript().transcriptId),
+                    x.flanksMatch()
             ));
         }
 
@@ -90,7 +92,8 @@ public class TranscriptPrioritizer {
                 tx.transcriptSupportLevel,
                 tx.proteinId,
                 tx.firstCdsPhase(),
-                tx.cdsPhaseChainConsistent()
+                tx.cdsPhaseChainConsistent(),
+                ranked.flanksMatch()
         );
     }
 
@@ -120,17 +123,24 @@ public class TranscriptPrioritizer {
         return selected;
     }
 
+    /*
+     * Both comparators start with the coding class (coding > coding NMD/non-stop-decay model
+     * > no CDS): the tool predicts proteins, so a coding model is never displaced by a
+     * better-expressed non-coding one. Within a coding class, expression orders candidates:
+     * support, tier, then mean TPM (abundance) before replicate count (detection).
+     */
     private static Comparator<RankedTranscript> expressionComparator() {
         return Comparator
-                .comparing((RankedTranscript x) -> x.expression().supported()).reversed()
+                .comparingInt((RankedTranscript x) -> x.transcript().codingClassRank()).reversed()
+                .thenComparing(Comparator.comparingInt(TranscriptPrioritizer::flankRank).reversed())
                 .thenComparing(
-                        Comparator.comparingInt(
-                                (RankedTranscript x) -> x.expression().tierRank()
+                        Comparator.comparing(
+                                (RankedTranscript x) -> x.expression().supported()
                         ).reversed()
                 )
                 .thenComparing(
                         Comparator.comparingInt(
-                                (RankedTranscript x) -> x.expression().maxReplicatesAtThreshold()
+                                (RankedTranscript x) -> x.expression().tierRank()
                         ).reversed()
                 )
                 .thenComparing(
@@ -138,6 +148,18 @@ public class TranscriptPrioritizer {
                                 (RankedTranscript x) -> x.expression().maxGroupMeanTpm()
                         ).reversed()
                 )
+                .thenComparing(
+                        Comparator.comparingInt(
+                                (RankedTranscript x) -> x.expression().maxReplicatesAtThreshold()
+                        ).reversed()
+                )
+                .thenComparing(annotationComparator());
+    }
+
+    private static Comparator<RankedTranscript> annotationComparator() {
+        return Comparator
+                .comparingInt((RankedTranscript x) -> x.transcript().codingClassRank()).reversed()
+                .thenComparing(Comparator.comparingInt(TranscriptPrioritizer::flankRank).reversed())
                 .thenComparing(
                         Comparator.comparingInt(
                                 (RankedTranscript x) -> x.transcript().codingCompletenessRank()
@@ -177,49 +199,20 @@ public class TranscriptPrioritizer {
                 .thenComparing(x -> x.transcript().transcriptId);
     }
 
-    private static Comparator<RankedTranscript> annotationComparator() {
-        return Comparator
-                .comparingInt(
-                        (RankedTranscript x) -> x.transcript().codingCompletenessRank()
-                ).reversed()
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().isProteinCoding()
-                        ).reversed()
-                )
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().maneSelect
-                        ).reversed()
-                )
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().manePlusClinical
-                        ).reversed()
-                )
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().apprisPrincipal
-                        ).reversed()
-                )
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().ensemblCanonical
-                        ).reversed()
-                )
-                .thenComparing(
-                        Comparator.comparing(
-                                (RankedTranscript x) -> x.transcript().gencodeBasic
-                        ).reversed()
-                )
-                .thenComparingInt(x -> x.transcript().transcriptSupportRank())
-                .thenComparing(x -> x.transcript().transcriptId);
+    /**
+     * 1 when the transcript joins the event's exon(s) to the flanking exons the caller
+     * reported (SE, MXE), else 0. All transcripts of one event share the same flank
+     * information, so for events without flanks this key ties and has no effect.
+     */
+    private static int flankRank(RankedTranscript x) {
+        return Boolean.TRUE.equals(x.flanksMatch()) ? 1 : 0;
     }
 
     public record RankedTranscript(
             TranscriptModel transcript,
             ExpressionMetrics expression,
             int rank,
-            boolean selected
+            boolean selected,
+            Boolean flanksMatch
     ) {}
 }

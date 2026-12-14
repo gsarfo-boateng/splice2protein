@@ -26,7 +26,8 @@ public record TranscriptPriority(
         Integer transcriptSupportLevel,
         String proteinId,
         Integer firstCdsPhase,
-        boolean cdsPhaseChainConsistent
+        boolean cdsPhaseChainConsistent,
+        Boolean flanksMatch
 ) {
     public String priorityReason() {
         StringBuilder sb = new StringBuilder();
@@ -58,6 +59,8 @@ public record TranscriptPriority(
         if (proteinId != null && !proteinId.isBlank()) {
             sb.append(";protein_id=").append(proteinId);
         }
+        if (Boolean.TRUE.equals(flanksMatch)) sb.append(";flanks_match");
+        if (Boolean.FALSE.equals(flanksMatch)) sb.append(";flanks_differ");
         if (maneSelect) sb.append(";mane_select");
         if (manePlusClinical) sb.append(";mane_plus_clinical");
         if (apprisPrincipal) sb.append(";appris_principal");

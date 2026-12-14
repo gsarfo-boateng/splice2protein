@@ -29,7 +29,7 @@ prediction.
 - Caller-independent **generic TSV** interface
 - Canonical event support: `SE`, `A5SS`, `A3SS`, `MXE`, `RI`
 - Transcript prioritization with annotation and optional **Salmon** expression
-- CDS-phase-aware and partial-CDS-aware consequence prediction
+- partial-CDS-aware consequence prediction (CDS phase is recorded and its chain checked; translation is not attempted from an incomplete 5' end)
 - Predicted protein FASTA output
 - Optional **InterProScan** normalization
 - Optional plotting in SVG, PDF, PNG, and HTML

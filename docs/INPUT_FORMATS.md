@@ -8,7 +8,10 @@ splice2protein 1.2.1 accepts caller-specific differential-splicing outputs throu
 --format rmats
 ```
 
-supported event classes are `SE`, `MXE`, `RI`, `A3SS`, and `A5SS`. `--count-mode` controls JC/JCEC discovery.
+supported event classes are `SE`, `MXE`, `RI`, `A3SS`, and `A5SS`. `--count-mode` controls JC/JCEC discovery:
+`auto` (default) uses JCEC when both tables exist for an event class, `jc` or `jcec` uses only that table, and
+`both` keeps events significant in either table, reporting each event once (with its JCEC statistics when it
+is significant in both).
 
 ## suppa2
 
@@ -27,7 +30,7 @@ A3 -> A3SS
 A5 -> A5SS
 ```
 
-`AF` and `AL` are skipped because they are outside the current five-event protein-consequence model. SUPPA2 `.dpsi` files contain p-values rather than a uniform FDR column. By default, splice2protein applies Benjamini-Hochberg adjustment separately within each comparison and applies `--fdr` to the resulting adjusted values:
+`AF` and `AL` are skipped because they are outside the current five-event protein-consequence model. SUPPA2 `.dpsi` files contain p-values rather than a uniform FDR column. By default, splice2protein applies Benjamini-Hochberg adjustment separately within each `.dpsi` file and comparison, and applies `--fdr` to the resulting adjusted values. If SUPPA2 was run once per event type (one `.dpsi` file per type), each event type is therefore corrected separately:
 
 ```bash
 --suppa-pvalue-mode bh
@@ -67,6 +70,8 @@ A5SS
 ```
 
 only when the junction topology maps unambiguously to annotated exons. For `SE`, the event dPSI is defined as the negative LeafCutter deltaPSI of the skipping junction. For `A3SS/A5SS`, dPSI is the LeafCutter deltaPSI of the junction corresponding to the longer exon form. These definitions are recorded in the event fields and projection diagnostics.
+
+Junction usage is a share of all reads in the cluster, and both inclusion junctions count toward it, so these values are smaller than exon-inclusion PSI changes for the same event (for example, inclusion going from 50/50/50 to 80/80/20 reads moves exon PSI by 0.30 but skip-junction usage by 0.22). `--leafcutter-dpsi <x>` sets a separate |dPSI| cutoff for LeafCutter input; without it `--dpsi` is used. The cutoff applied is recorded as `dpsi_cutoff` in `run_metadata.tsv`.
 
 Splice2Protein does not infer `RI` from LeafCutter junction-only results because intron retention requires retained-intron evidence that is not encoded by an excised-junction cluster alone. Complex or ambiguous clusters are retained in `leafcutter_projection.tsv` as unresolved rather than forced into a canonical event class.
 

@@ -127,6 +127,7 @@ public final class GenericTsvParser {
                 Interval exon = interval(row, file, lineNumber,
                         "exon_start", "exon_end");
                 putRmatsRange(fields, "exonStart_0base", "exonEnd", exon);
+                putOptionalFlanks(row, fields, file, lineNumber);
             }
 
             case "A5SS", "A3SS" -> {
@@ -147,6 +148,7 @@ public final class GenericTsvParser {
 
                 putRmatsRange(fields, "1stExonStart_0base", "1stExonEnd", exon1);
                 putRmatsRange(fields, "2ndExonStart_0base", "2ndExonEnd", exon2);
+                putOptionalFlanks(row, fields, file, lineNumber);
             }
 
             case "RI" -> {
@@ -165,6 +167,30 @@ public final class GenericTsvParser {
             default -> throw rowError(file, lineNumber,
                     "Unsupported event_type '" + eventType + "'");
         }
+    }
+
+    /**
+     * Optional for SE and MXE: upstream_exon_end and downstream_exon_start (1-based), the two
+     * ends of the caller's skipping junction. Used to prefer transcripts that join the event's
+     * exon(s) to the same flanking exons. Both must be given, or neither.
+     */
+    private static void putOptionalFlanks(Map<String,String> row, Map<String,String> fields, Path file, long lineNumber) {
+        String up = row.get("upstream_exon_end");
+        String down = row.get("downstream_exon_start");
+        boolean hasUp = up != null && !up.isBlank();
+        boolean hasDown = down != null && !down.isBlank();
+        if (!hasUp && !hasDown) return;
+        if (hasUp != hasDown) {
+            throw rowError(file, lineNumber,
+                    "give both upstream_exon_end and downstream_exon_start, or neither");
+        }
+        int upEnd = parseRequiredInt(row, file, lineNumber, "upstream_exon_end");
+        int downStart = parseRequiredInt(row, file, lineNumber, "downstream_exon_start");
+        if (downStart <= upEnd) {
+            throw rowError(file, lineNumber, "downstream_exon_start must be greater than upstream_exon_end");
+        }
+        fields.put("upstreamEE", Integer.toString(upEnd));
+        fields.put("downstreamES", Integer.toString(downStart - 1));
     }
 
     private static Interval interval(

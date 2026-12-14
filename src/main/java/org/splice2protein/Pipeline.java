@@ -32,6 +32,7 @@ public class Pipeline {
     private final boolean structurePrep;
     private final Main.StructureFormat structureFormat;
     private final int structureMinAa;
+    private final int structureSeeds;
     private final boolean structureIncludeNmd;
     private final String comparisonName;
     private final Main.SuppaPvalueMode suppaPvalueMode;
@@ -54,6 +55,7 @@ public class Pipeline {
             boolean structurePrep,
             Main.StructureFormat structureFormat,
             int structureMinAa,
+            int structureSeeds,
             boolean structureIncludeNmd,
             String comparisonName,
             Main.SuppaPvalueMode suppaPvalueMode
@@ -75,6 +77,7 @@ public class Pipeline {
         this.structurePrep = structurePrep;
         this.structureFormat = structureFormat;
         this.structureMinAa = structureMinAa;
+        this.structureSeeds = structureSeeds;
         this.structureIncludeNmd = structureIncludeNmd;
         this.comparisonName = comparisonName == null ? "" : comparisonName.trim();
         this.suppaPvalueMode = suppaPvalueMode;
@@ -107,6 +110,7 @@ public class Pipeline {
                 dpsiCutoff
         );
 
+        System.err.println("significance filter: fdr <= " + fdrCutoff + ", |dpsi| >= " + dpsiCutoff);
         System.err.println("significant splicing events loaded: " + events.size());
         inputAdapter.writeDiagnostics(outDir);
         System.err.println("transcript priority mode: " + transcriptPriorityMode.name().toLowerCase(Locale.ROOT));
@@ -124,11 +128,12 @@ public class Pipeline {
             );
 
             validateExpressionComparisons(events, expressionIndex);
+            warnIfReplicateThresholdUnreachable(entries, minimumReplicates);
 
             System.err.println("expression comparisons configured: " + expressionIndex.comparisons().size());
             System.err.println("expression support: mean tpm >= " + minimumTpm
                     + " and >= " + minimumReplicates
-                    + " replicate(s) at that TPM in at least one group");
+                    + " replicate(s) at that TPM, both within the same group");
         } else {
             System.err.println("expression-aware ranking: disabled (no --sample-sheet)");
         }
@@ -137,6 +142,8 @@ public class Pipeline {
         metadata.put("splice2protein_version", Main.VERSION);
         metadata.put("transcript_priority_mode", transcriptPriorityMode.name().toLowerCase(Locale.ROOT));
         metadata.put("input_format", format.name().toLowerCase(Locale.ROOT));
+        metadata.put("fdr_cutoff", Double.toString(fdrCutoff));
+        metadata.put("dpsi_cutoff", Double.toString(dpsiCutoff));
         metadata.put("count_mode", format == Main.InputFormat.rmats ? countMode.name().toLowerCase(Locale.ROOT) : "na");
         metadata.put("minimum_tpm", Double.toString(minimumTpm));
         metadata.put("minimum_replicates", Integer.toString(minimumReplicates));
@@ -149,13 +156,14 @@ public class Pipeline {
         metadata.put("structure_prep", Boolean.toString(structurePrep));
         metadata.put("structure_format", structureFormat.name().toLowerCase(Locale.ROOT));
         metadata.put("structure_min_aa", Integer.toString(structureMinAa));
+        metadata.put("structure_seeds", Integer.toString(structureSeeds));
         metadata.put("structure_include_nmd", Boolean.toString(structureIncludeNmd));
         RunMetadataWriter.write(outDir, metadata);
 
         try (FastaReference fasta = new FastaReference(fastaPath);
              OutputWriter writer = new OutputWriter(outDir);
              StructurePrepWriter structureWriter = structurePrep
-                     ? new StructurePrepWriter(outDir, structureMinAa, structureIncludeNmd, structureFormat)
+                     ? new StructurePrepWriter(outDir, structureMinAa, structureSeeds, structureIncludeNmd, structureFormat)
                      : null) {
 
             long eventCount = 0;
@@ -363,6 +371,19 @@ public class Pipeline {
         }
     }
 
+    private static void warnIfReplicateThresholdUnreachable(List<SampleSheetEntry> entries, int minimumReplicates) {
+        Map<String,Integer> groupSizes = new TreeMap<>();
+        for (SampleSheetEntry e : entries) {
+            groupSizes.merge(e.comparison() + " / " + e.group(), 1, Integer::sum);
+        }
+        int largest = groupSizes.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        if (largest < minimumReplicates) {
+            System.err.println("warning: --min-replicates " + minimumReplicates
+                    + " exceeds the largest group (" + largest + " sample(s)); no transcript can be expression-supported."
+                    + " Group sizes: " + groupSizes);
+        }
+    }
+
     private void validateExpressionComparisons(
             List<SpliceEvent> events,
             SalmonExpressionIndex expressionIndex
@@ -417,6 +438,8 @@ public class Pipeline {
         ConsequenceClassifier.Comparison cmp =
                 ConsequenceClassifier.compare(tr1, tr2, cdsNtDelta);
 
+        String referenceForm = IsoformBuilder.referenceFormName(pair, tx);
+
         String consequence = ConsequenceClassifier.classify(
                 cdsLocation,
                 tr1,
@@ -425,8 +448,28 @@ public class Pipeline {
                 nmd1,
                 nmd2,
                 tx.cdsStartComplete(),
-                tx.cdsEndComplete()
+                tx.cdsEndComplete(),
+                event.eventType(),
+                pair.form1Name(),
+                referenceForm
         );
+
+        String nmdStatus = ConsequenceClassifier.nmdStatus(nmd1, nmd2);
+        DpsiConvention.Orientation dpsiOrientation = DpsiConvention.orient(format, event, pair);
+
+        // Change in usage of the NMD-sensitive form (group2 - group1): positive means the
+        // NMD-sensitive form rises in group 2. Only defined when exactly one form is sensitive.
+        Double f1 = dpsiOrientation.form1DpsiGroup2MinusGroup1();
+        Double nmdFormDpsi = f1 == null ? null : switch (nmdStatus) {
+            case "form1_only" -> f1;
+            case "form2_only" -> -f1 + 0.0;
+            default -> null;
+        };
+
+        String escape1 = Boolean.TRUE.equals(nmd1)
+                ? NmdPredictor.escapeFlags(pair.form1(), tr1.startCdna(), tr1.stopAa()) : null;
+        String escape2 = Boolean.TRUE.equals(nmd2)
+                ? NmdPredictor.escapeFlags(pair.form2(), tr2.startCdna(), tr2.stopAa()) : null;
 
         return new ConsequenceResult(
                 event.comparison(),
@@ -461,7 +504,16 @@ public class Pipeline {
                 consequence,
                 ConsequenceClassifier.severity(consequence),
                 tr1.protein(),
-                tr2.protein()
+                tr2.protein(),
+                referenceForm,
+                nmdStatus,
+                ConsequenceClassifier.nmdSensitiveForm(nmdStatus, pair.form1Name(), pair.form2Name()),
+                dpsiOrientation.dpsiForm(),
+                dpsiOrientation.direction(),
+                dpsiOrientation.form1DpsiGroup2MinusGroup1(),
+                nmdFormDpsi,
+                escape1,
+                escape2
         );
     }
 

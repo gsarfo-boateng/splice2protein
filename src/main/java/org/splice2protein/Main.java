@@ -90,7 +90,7 @@ public final class Main {
                     options.input(),
                     options.out(),
                     options.fdr(),
-                    options.dpsi(),
+                    options.effectiveDpsi(),
                     options.interpro(),
                     options.format(),
                     options.countMode(),
@@ -102,6 +102,7 @@ public final class Main {
                     options.structurePrep(),
                     options.structureFormat(),
                     options.structureMinAa(),
+                    options.structureSeeds(),
                     options.structureIncludeNmd(),
                     options.comparisonName(),
                     options.suppaPvalueMode()
