@@ -26,18 +26,28 @@ public record ExpressionMetrics(
         return Math.max(group1ReplicatesAtThreshold, group2ReplicatesAtThreshold);
     }
 
+    /**
+     * Expression-supported means that one and the same group meets both criteria:
+     * mean TPM >= minimumTpm and at least minimumReplicates replicates at >= minimumTpm.
+     */
     public boolean supported() {
-        return available
-                && maxGroupMeanTpm() >= minimumTpm
-                && maxReplicatesAtThreshold() >= minimumReplicates;
+        if (!available) return false;
+        boolean g1 = group1MeanTpm >= minimumTpm && group1ReplicatesAtThreshold >= minimumReplicates;
+        boolean g2 = group2MeanTpm >= minimumTpm && group2ReplicatesAtThreshold >= minimumReplicates;
+        return g1 || g2;
     }
 
+    /**
+     * Expression tier relative to --min-tpm (t): high >= 10t, moderate >= t, low >= 0.1t,
+     * very_low > 0. With the default t = 1 TPM this is 10 / 1 / 0.1 TPM.
+     */
     public String tier() {
         if (!available) return "not_available";
         double x = maxGroupMeanTpm();
-        if (x >= 10.0) return "high";
-        if (x >= 1.0) return "moderate";
-        if (x >= 0.1) return "low";
+        double t = minimumTpm > 0 ? minimumTpm : 1.0;
+        if (x >= 10.0 * t) return "high";
+        if (x >= t) return "moderate";
+        if (x >= 0.1 * t) return "low";
         if (x > 0.0) return "very_low";
         return "not_detected";
     }

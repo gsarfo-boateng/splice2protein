@@ -22,6 +22,7 @@ public final class StructurePrepWriter implements AutoCloseable {
     private final BufferedWriter candidates;
     private final BufferedWriter fasta;
     private final int minimumAa;
+    private final int seeds;
     private final boolean includeNmd;
     private final Main.StructureFormat format;
     private long candidateCount;
@@ -30,12 +31,14 @@ public final class StructurePrepWriter implements AutoCloseable {
     public StructurePrepWriter(
             Path outDir,
             int minimumAa,
+            int seeds,
             boolean includeNmd,
             Main.StructureFormat format
     ) throws IOException {
         this.structureDir = outDir.resolve("structure");
         this.af3Dir = structureDir.resolve("alphafold3_inputs");
         this.minimumAa = minimumAa;
+        this.seeds = seeds;
         this.includeNmd = includeNmd;
         this.format = format;
 
@@ -61,7 +64,8 @@ public final class StructurePrepWriter implements AutoCloseable {
                 "form2_protein_length", "protein_length_difference", "first_aa_difference",
                 "predicted_consequence", "severity", "cds_completeness",
                 "translation_confidence", "structure_ready", "structure_priority",
-                "structure_exclusion_reason", "form1_job_name", "form2_job_name"
+                "structure_exclusion_reason", "form1_job_name", "form2_job_name",
+                "shared_prefix_aa", "shared_suffix_aa"
         ));
         candidates.newLine();
     }
@@ -88,7 +92,9 @@ public final class StructurePrepWriter implements AutoCloseable {
                 value(r.form1ProteinLength()), value(r.form2ProteinLength()),
                 value(r.proteinLengthDifference()), value(r.firstAaDifference()), consequence,
                 severity, completeness, confidence, Boolean.toString(ready), priority,
-                reason, ready ? form1Job : "", ready ? form2Job : ""
+                reason, ready ? form1Job : "", ready ? form2Job : "",
+                value(sharedPrefix(r.form1Protein(), r.form2Protein())),
+                value(sharedSuffix(r.form1Protein(), r.form2Protein()))
         ));
         candidates.newLine();
 
@@ -131,15 +137,41 @@ public final class StructurePrepWriter implements AutoCloseable {
         return "";
     }
 
+    /**
+     * Priority for structure prediction, by how much a model of the two forms can show.
+     * In-frame changes keep the protein's register, so a structure model can show what
+     * part of a fold is gained, lost or swapped (high). Truncations, frameshifts and
+     * extensions mostly add or remove sequence that will be predicted as disordered
+     * (moderate). NMD-targeted forms (when included) and start-codon changes are low.
+     */
     private static String structurePriority(String consequence, boolean ready) {
         if (!ready) return "not_ready";
         return switch (consequence) {
-            case "frameshift", "possible_stop_loss_or_extended_orf", "start_codon_disruption" -> "high";
-            case "in_frame_deletion", "in_frame_insertion", "in_frame_sequence_change",
+            case "in_frame_deletion", "in_frame_insertion", "in_frame_substitution",
+                 "in_frame_sequence_change" -> "high";
+            case "in_frame_premature_stop", "frameshift", "possible_stop_loss_or_extended_orf",
                  "altered_protein_sequence" -> "moderate";
-            case "predicted_nmd" -> "low";
             default -> "low";
         };
+    }
+
+    /** Number of identical N-terminal residues shared by the two forms. */
+    static Integer sharedPrefix(String a, String b) {
+        if (a == null || b == null) return null;
+        int n = Math.min(a.length(), b.length());
+        int i = 0;
+        while (i < n && a.charAt(i) == b.charAt(i)) i++;
+        return i;
+    }
+
+    /** Number of identical C-terminal residues shared by the two forms, not overlapping the prefix. */
+    static Integer sharedSuffix(String a, String b) {
+        if (a == null || b == null) return null;
+        int prefix = sharedPrefix(a, b);
+        int limit = Math.min(a.length(), b.length()) - prefix;
+        int j = 0;
+        while (j < limit && a.charAt(a.length() - 1 - j) == b.charAt(b.length() - 1 - j)) j++;
+        return j;
     }
 
     private void writeFasta(String jobName, String protein) throws IOException {
@@ -154,7 +186,7 @@ public final class StructurePrepWriter implements AutoCloseable {
         Path json = af3Dir.resolve(jobName + ".json");
         String content = "{\n"
                 + "  \"name\": \"" + jsonEscape(jobName) + "\",\n"
-                + "  \"modelSeeds\": [1],\n"
+                + "  \"modelSeeds\": " + seedList() + ",\n"
                 + "  \"sequences\": [\n"
                 + "    {\"protein\": {\"id\": \"A\", \"sequence\": \""
                 + jsonEscape(protein) + "\", \"description\": \""
@@ -164,6 +196,15 @@ public final class StructurePrepWriter implements AutoCloseable {
                 + "  \"version\": 4\n"
                 + "}\n";
         Files.writeString(json, content, StandardCharsets.UTF_8);
+    }
+
+    private String seedList() {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 1; i <= seeds; i++) {
+            if (i > 1) sb.append(", ");
+            sb.append(i);
+        }
+        return sb.append(']').toString();
     }
 
     private static String description(ConsequenceResult r, String form) {

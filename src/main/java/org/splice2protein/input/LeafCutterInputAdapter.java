@@ -145,6 +145,8 @@ public final class LeafCutterInputAdapter implements SpliceEventInputAdapter {
                     Map<String,String> fields = new LinkedHashMap<>();
                     fields.put("exonStart_0base", Integer.toString(target.start() - 1));
                     fields.put("exonEnd", Integer.toString(target.end()));
+                    fields.put("upstreamEE", Integer.toString(up.end()));
+                    fields.put("downstreamES", Integer.toString(down.start() - 1));
                     fields.put("source_format", "leafcutter");
                     fields.put("source_cluster", cluster);
                     fields.put("leafcutter_dpsi_definition", "negative_delta_psi_of_skipping_junction");

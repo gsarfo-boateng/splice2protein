@@ -1,6 +1,6 @@
 # Real observed rMATS event validation
 
-Layer 4 validates real significant Human Lymphoid rMATS JCEC events from `MEC1_EV_vs_U1A3C` against GENCODE v49 and GRCh38.
+Layer 4 provides a reusable framework for validating significant real rMATS JCEC events against a matched genome, annotation, and protein reference. Private development datasets and event-level outputs are not distributed.
 
 Selection thresholds remain fixed at `FDR <= 0.05` and `|IncLevelDifference| >= 0.10`. The deterministic target panel contains 10 SE and 5 each of A5SS, A3SS, MXE, and RI events (30 total).
 

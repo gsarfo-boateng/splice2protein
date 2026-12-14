@@ -33,5 +33,14 @@ public record ConsequenceResult(
         String predictedConsequence,
         String severity,
         String form1Protein,
-        String form2Protein
+        String form2Protein,
+        String referenceForm,
+        String nmdStatus,
+        String nmdSensitiveForm,
+        String dpsiForm,
+        String dpsiDirection,
+        Double form1DpsiGroup2MinusGroup1,
+        Double nmdFormDpsiGroup2MinusGroup1,
+        String form1NmdEscapeFlags,
+        String form2NmdEscapeFlags
 ) {}

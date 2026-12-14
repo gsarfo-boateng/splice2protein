@@ -25,29 +25,46 @@ max_group_mean_TPM = max(group1_mean_TPM, group2_mean_TPM)
 This prevents a transcript that is strongly expressed in only one condition from being
 penalized by averaging its TPM across both conditions.
 
-A transcript is expression-supported when:
+A transcript is expression-supported when one and the same group has both:
 
 ```text
-max_group_mean_TPM >= --min-tpm
-```
-
-and at least one group has:
-
-```text
+group mean TPM >= --min-tpm
 number of replicates with TPM >= --min-tpm >= --min-replicates
 ```
 
-Defaults are TPM >= 1 and at least 2 replicates.
+Defaults are TPM >= 1 and at least 2 replicates. A warning is printed if `--min-replicates`
+exceeds the size of every group, since nothing can then be supported.
+
+Expression tiers scale with `--min-tpm` (t): high >= 10t, moderate >= t, low >= 0.1t,
+very_low > 0. At the default t = 1 TPM these are 10 / 1 / 0.1 TPM.
 
 ## Ranking
+
+For SE and MXE events, the second key is whether the transcript joins the event's exon(s) to
+the flanking exons the caller reported: the exon just upstream must end where the caller's
+upstream exon ends and the exon just downstream must start where the caller's downstream exon
+starts, i.e. the transcript uses the caller's skipping junction. rMATS reports these flanks;
+SUPPA2 and LeafCutter projections carry them from the event coordinates; generic input can give
+`upstream_exon_end` and `downstream_exon_start`. The result is recorded in `flanks_match`
+(`true`, `false`, or empty when the caller gave no flanks), in both output tables. All
+transcripts of one event share the same flank information, so the key has no effect on events
+without flanks.
+
+In every mode, the first key is the coding class: transcripts with an annotated CDS
+rank ahead of CDS-bearing NMD / non-stop-decay models, which rank ahead of transcripts
+without a CDS. Protein consequences can only be predicted from a CDS, so a coding model
+is never displaced by a better-expressed non-coding one.
 
 With Salmon expression enabled:
 
 ```text
-expression supported
+coding class
+    > flanks match (SE, MXE)
+    > expression supported
     > expression tier
-    > replicate support
     > max group mean TPM
+    > replicate support
+    > CDS completeness
     > protein-coding status
     > MANE Select
     > MANE Plus Clinical
@@ -79,8 +96,8 @@ candidate transcripts and their rankings remain in `transcript_prioritization.ts
 
 ### ANNOTATION
 
-One transcript is selected using protein-coding/MANE/APPRIS/canonical/basic annotations
-without Salmon expression.
+One transcript is selected using coding class, flank match, CDS completeness, then
+protein-coding/MANE/APPRIS/canonical/basic annotations, without Salmon expression.
 
 ### TOP3
 

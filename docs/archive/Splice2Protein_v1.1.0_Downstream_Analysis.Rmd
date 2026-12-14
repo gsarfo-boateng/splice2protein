@@ -10,6 +10,12 @@ output:
     code_folding: show
 ---
 
+> **Superseded, kept for the record.** This notebook was written for v1.1.0 output, whose consequence
+> labels and columns have since changed. Its chi-square tests treat each event-transcript row as an
+> independent observation and suppress small-expected-count warnings, so their p-values are not valid.
+> For inference, count distinct events (not rows) and use Fisher's exact test or
+> `chisq.test(..., simulate.p.value = TRUE)`.
+
 # Overview
 
 This RMarkdown is the official downstream-analysis companion for
@@ -65,7 +71,7 @@ library(Biostrings)
 Edit `S2P_DIR` if needed.
 
 ```{r paths}
-S2P_DIR <- "/Volumes/George/Erica/Human_Lymphiod_protein_consequences_expression/"
+S2P_DIR <- "/path/to/splice2protein/results/"
 
 CONSEQUENCE_FILE <- file.path(S2P_DIR, "splice_protein_consequences.tsv")
 PRIORITY_FILE <- file.path(S2P_DIR, "transcript_prioritization.tsv")

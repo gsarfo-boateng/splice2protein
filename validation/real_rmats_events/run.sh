@@ -2,10 +2,16 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-RMATS="${1:-/Volumes/George/Erica/rmats/MEC1_EV_vs_U1A3C}"
-GTF="${2:-/Volumes/George/Erica/Human_Lymphiod/reference/gencode.v49.annotation.gtf}"
-GENOME="${3:-/Volumes/George/Erica/Human_Lymphiod/reference/GRCh38.primary_assembly.genome.fa}"
-PROTEINS="${4:-/Volumes/George/Erica/Human_Lymphiod/reference/gencode.v49.pc_translations.fa}"
+RMATS="${1:-${S2P_RMATS_DIR:-}}"
+GTF="${2:-${S2P_GTF:-}}"
+GENOME="${3:-${S2P_GENOME:-}}"
+PROTEINS="${4:-${S2P_PROTEINS:-}}"
+
+if [[ -z "$RMATS" || -z "$GTF" || -z "$GENOME" || -z "$PROTEINS" ]]; then
+    echo "Usage: bash validation/real_rmats_events/run.sh RMATS_DIR GTF GENOME_FA PROTEIN_FA" >&2
+    echo "Alternatively set S2P_RMATS_DIR, S2P_GTF, S2P_GENOME, and S2P_PROTEINS." >&2
+    exit 2
+fi
 WORK="$ROOT/build/validation/real_rmats_events";PANEL="$WORK/panel";OUT="$WORK/results"
 cd "$ROOT"
 for f in "$RMATS/SE.MATS.JCEC.txt" "$RMATS/A5SS.MATS.JCEC.txt" "$RMATS/A3SS.MATS.JCEC.txt" "$RMATS/MXE.MATS.JCEC.txt" "$RMATS/RI.MATS.JCEC.txt" "$GTF" "$GENOME" "$PROTEINS"; do [[ -f "$f" ]] || { echo "ERROR: missing $f" >&2; exit 1; }; done

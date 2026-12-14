@@ -42,7 +42,11 @@ public class OutputWriter implements AutoCloseable {
                 "cds_nt_length_difference","cds_start_complete","cds_end_complete",
                 "cds_completeness","translation_confidence","nmd_assessable",
                 "transcript_support_level","protein_id","first_cds_phase",
-                "cds_phase_chain_consistent"
+                "cds_phase_chain_consistent",
+                "reference_form","nmd_status","nmd_sensitive_form",
+                "dpsi_form","dpsi_direction","form1_dpsi_group2_minus_group1",
+                "flanks_match","nmd_form_dpsi_group2_minus_group1",
+                "form1_nmd_escape_flags","form2_nmd_escape_flags"
         ));
         tsv.newLine();
 
@@ -57,7 +61,8 @@ public class OutputWriter implements AutoCloseable {
                 "ensembl_canonical","gencode_basic","priority_reason",
                 "cds_start_complete","cds_end_complete","cds_completeness",
                 "translation_confidence","nmd_assessable","transcript_support_level",
-                "protein_id","first_cds_phase","cds_phase_chain_consistent"
+                "protein_id","first_cds_phase","cds_phase_chain_consistent",
+                "flanks_match"
         ));
         priority.newLine();
     }
@@ -91,7 +96,11 @@ public class OutputWriter implements AutoCloseable {
                 Boolean.toString(p.cdsEndComplete()), lower(p.cdsCompleteness()),
                 lower(p.translationConfidence()), Boolean.toString(p.nmdAssessable()),
                 s(p.transcriptSupportLevel()), s(p.proteinId()), s(p.firstCdsPhase()),
-                Boolean.toString(p.cdsPhaseChainConsistent())
+                Boolean.toString(p.cdsPhaseChainConsistent()),
+                lower(r.referenceForm()), lower(r.nmdStatus()), lower(r.nmdSensitiveForm()),
+                lower(r.dpsiForm()), lower(r.dpsiDirection()), s(r.form1DpsiGroup2MinusGroup1()),
+                s(p.flanksMatch()), s(r.nmdFormDpsiGroup2MinusGroup1()),
+                s(r.form1NmdEscapeFlags()), s(r.form2NmdEscapeFlags())
         );
 
         tsv.write(String.join("\t", x));
@@ -121,7 +130,8 @@ public class OutputWriter implements AutoCloseable {
                 Boolean.toString(p.cdsStartComplete()), Boolean.toString(p.cdsEndComplete()),
                 lower(p.cdsCompleteness()), lower(p.translationConfidence()),
                 Boolean.toString(p.nmdAssessable()), s(p.transcriptSupportLevel()),
-                s(p.proteinId()), s(p.firstCdsPhase()), Boolean.toString(p.cdsPhaseChainConsistent())
+                s(p.proteinId()), s(p.firstCdsPhase()), Boolean.toString(p.cdsPhaseChainConsistent()),
+                s(p.flanksMatch())
         );
 
         priority.write(String.join("\t", x));

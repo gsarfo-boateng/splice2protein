@@ -2,3 +2,5 @@
 ._*
 build/
 target/
+__pycache__/
+*.pyc

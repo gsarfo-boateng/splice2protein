@@ -37,7 +37,9 @@ public final class Suppa2InputAdapter implements SpliceEventInputAdapter {
         System.err.println("SUPPA2 dpsi files discovered: " + files.size());
         System.err.println("SUPPA2 p-value mode: " + pvalueMode.name().toLowerCase(Locale.ROOT));
         if (pvalueMode == Main.SuppaPvalueMode.BH) {
-            System.err.println("SUPPA2 p-values are BH-adjusted per comparison before --fdr filtering");
+            System.err.println("SUPPA2 p-values are BH-adjusted within each .dpsi file and comparison before --fdr filtering"
+                    + " (one file per event type means one correction per event type);"
+                    + " if diffSplice was run with -gc, use --suppa-pvalue-mode as_is");
         } else {
             System.err.println("SUPPA2 p-values are treated as already adjusted and used as supplied");
         }
@@ -160,6 +162,8 @@ public final class Suppa2InputAdapter implements SpliceEventInputAdapter {
                     // SUPPA SE: upstreamEnd-targetStart : targetEnd-downstreamStart
                     fields.put("exonStart_0base", Integer.toString(a[1] - 1));
                     fields.put("exonEnd", Integer.toString(b[0]));
+                    fields.put("upstreamEE", Integer.toString(a[0]));
+                    fields.put("downstreamES", Integer.toString(b[1] - 1));
                 }
                 case "A5", "A3" -> {
                     requireParts(p, 2);
@@ -196,6 +200,8 @@ public final class Suppa2InputAdapter implements SpliceEventInputAdapter {
                     fields.put("1stExonEnd", Integer.toString(j2[0]));
                     fields.put("2ndExonStart_0base", Integer.toString(j3[1] - 1));
                     fields.put("2ndExonEnd", Integer.toString(j4[0]));
+                    fields.put("upstreamEE", Integer.toString(j1[0]));
+                    fields.put("downstreamES", Integer.toString(j2[1] - 1));
                 }
                 case "RI" -> {
                     // SUPPA RI: upstreamStart : upstreamEnd-downstreamStart : downstreamEnd

@@ -4,9 +4,15 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 
-GTF="${1:-/Volumes/George/Erica/Human_Lymphiod/reference/gencode.v49.annotation.gtf}"
-GENOME="${2:-/Volumes/George/Erica/Human_Lymphiod/reference/GRCh38.primary_assembly.genome.fa}"
-PROTEINS="${3:-/Volumes/George/Erica/Human_Lymphiod/reference/gencode.v49.pc_translations.fa}"
+GTF="${1:-${S2P_GTF:-}}"
+GENOME="${2:-${S2P_GENOME:-}}"
+PROTEINS="${3:-${S2P_PROTEINS:-}}"
+
+if [[ -z "$GTF" || -z "$GENOME" || -z "$PROTEINS" ]]; then
+    echo "Usage: bash validation/real_reference/run.sh GTF GENOME_FA PROTEIN_FA" >&2
+    echo "Alternatively set S2P_GTF, S2P_GENOME, and S2P_PROTEINS." >&2
+    exit 2
+fi
 
 WORK="$ROOT/build/validation/real_reference"
 PANEL="$WORK/panel"

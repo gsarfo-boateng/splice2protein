@@ -476,8 +476,9 @@ real observed alternative-splicing events is maintained as a separate next-stage
 A fourth validation layer tests Splice2Protein against real experimentally observed
 alternative-splicing events.
 
-The current benchmark uses the Human Lymphoid `MEC1_EV_vs_U1A3C` rMATS JCEC
-comparison with fixed significance criteria:
+A private local human rMATS JCEC dataset was used for development QA with fixed
+significance criteria. The underlying dataset, selected event rows, and derived
+event-level outputs are not distributed with this repository.
 
 - FDR <= 0.05
 - absolute IncLevelDifference >= 0.10

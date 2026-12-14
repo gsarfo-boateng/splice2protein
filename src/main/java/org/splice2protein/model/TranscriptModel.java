@@ -74,6 +74,19 @@ public class TranscriptModel {
         return "cds_boundary_inferred";
     }
 
+    /**
+     * First ranking key for every priority mode: 2 = has an annotated CDS and is not an
+     * NMD / non-stop-decay model, 1 = has a CDS but is annotated as an NMD or non-stop-decay
+     * model, 0 = no CDS. Protein consequences can only be predicted from a CDS, so a
+     * coding model is preferred over a better-expressed non-coding one.
+     */
+    public int codingClassRank() {
+        if (cds.isEmpty()) return 0;
+        String t = transcriptType == null ? "" : transcriptType.toLowerCase(java.util.Locale.ROOT);
+        if (t.equals("nonsense_mediated_decay") || t.equals("non_stop_decay")) return 1;
+        return 2;
+    }
+
     public int codingCompletenessRank() {
         if (!isProteinCoding()) return 0;
         if (completeCds()) return 3;
