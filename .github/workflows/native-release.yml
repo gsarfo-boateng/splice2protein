@@ -16,18 +16,18 @@ jobs:
       matrix:
         include:
           - {os: macos-15, platform: macos-arm64, distribution: graalvm-community, arch: ARM64}
-          - {os: macos-15-intel, platform: macos-x86_64, distribution: liberica, arch: X64}
+          - {os: macos-15-intel, platform: macos-x86_64, distribution: graalvm-community, arch: X64}
           - {os: ubuntu-22.04, platform: linux-x86_64, distribution: graalvm-community, arch: X64}
           - {os: ubuntu-24.04-arm, platform: linux-arm64, distribution: graalvm-community, arch: ARM64}
           - {os: windows-2025, platform: windows-x86_64, distribution: graalvm-community, arch: X64}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - uses: graalvm/setup-graalvm@v1
         with:
-          java-version: '21'
+          java-version: '21.0.2'
           distribution: ${{ matrix.distribution }}
           github-token: ${{ github.token }}
       - name: Verify source, architecture and toolchain
@@ -39,7 +39,11 @@ jobs:
           test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           java -version
-          native-image --version
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            powershell.exe -NoProfile -Command 'native-image --version; exit $LASTEXITCODE'
+          else
+            native-image --version
+          fi
           mvn -v
           python -c 'import xml.etree.ElementTree as E; assert E.parse("pom.xml").getroot().find("{http://maven.apache.org/POM/4.0.0}version").text == "1.2.1"'
       - name: Full Maven build
@@ -118,7 +122,11 @@ jobs:
           {
             printf 'version=1.2.1\ncommit=%s\nplatform=%s\ndistribution=%s\nrunner_os=%s\nrunner_arch=%s\n' "$GITHUB_SHA" "$PLATFORM" "$DISTRIBUTION" "$RUNNER_OS" "$RUNNER_ARCH"
             java -version 2>&1
+            if [[ "$RUNNER_OS" == Windows ]]; then
+            powershell.exe -NoProfile -Command 'native-image --version; exit $LASTEXITCODE'
+          else
             native-image --version
+          fi
             mvn -v
           } > "$BUILD_INFO"
           NAME="splice2protein-1.2.1-$PLATFORM"
@@ -133,7 +141,7 @@ jobs:
           if [[ "$PLATFORM" == linux-x86_64 ]]; then
             cp target/splice2protein.jar release-assets/splice2protein-1.2.1.jar
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: splice2protein-${{ matrix.platform }}
           path: release-assets/
