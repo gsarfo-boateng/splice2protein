@@ -1,0 +1,140 @@
+name: Build Splice2Protein native release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, platform: macos-arm64, distribution: graalvm-community, arch: ARM64}
+          - {os: macos-15-intel, platform: macos-x86_64, distribution: liberica, arch: X64}
+          - {os: ubuntu-22.04, platform: linux-x86_64, distribution: graalvm-community, arch: X64}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, distribution: graalvm-community, arch: ARM64}
+          - {os: windows-2025, platform: windows-x86_64, distribution: graalvm-community, arch: X64}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: ${{ matrix.distribution }}
+          github-token: ${{ github.token }}
+      - name: Verify source, architecture and toolchain
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = "$EXPECTED_ARCH"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          java -version
+          native-image --version
+          mvn -v
+          python -c 'import xml.etree.ElementTree as E; assert E.parse("pom.xml").getroot().find("{http://maven.apache.org/POM/4.0.0}version").text == "1.2.1"'
+      - name: Full Maven build
+        run: mvn -B clean package
+      - name: Prepare platform-safe regression harness
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('tests/behaviour_tests.py')
+          s = p.read_text()
+          # The FASTA index in the fixture assumes LF bytes, even on Windows.
+          old = 'with fa.open("w") as fh:'
+          assert s.count(old) == 1
+          s = s.replace(old, 'with fa.open("w", newline="\\n") as fh:')
+          p.with_name('behaviour_tests_ci.py').write_text(s, encoding='utf-8')
+          old = 'cmd = ["java", "-jar", str(jar),'
+          assert s.count(old) == 1
+          p.with_name('behaviour_tests_native.py').write_text(s.replace(old, 'cmd = [str(jar),'), encoding='utf-8')
+          PY
+      - name: JVM biological regression tests
+        run: python tests/behaviour_tests_ci.py --jar target/splice2protein.jar --work build/jvm_release_fixture
+      - name: JVM shell smoke tests (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash smoke_test.sh
+      - name: Native compilation
+        run: native-image --no-fallback -march=compatibility "-H:IncludeResources=scripts/plot_splice2protein[.]R" -jar target/splice2protein.jar -o splice2protein
+      - name: Native biological regression tests and resource probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, subprocess, sys
+          from pathlib import Path
+          exe = Path('splice2protein' + ('.exe' if os.name == 'nt' else '')).resolve()
+          assert exe.is_file(), exe
+          assert subprocess.check_output([str(exe), '--version'], text=True).strip() == 'splice2protein 1.2.1'
+          for flag in ['--help', '--citation']:
+              subprocess.run([str(exe), flag], check=True)
+          work = Path('build/native_release_fixture').resolve()
+          subprocess.run([sys.executable, 'tests/behaviour_tests_native.py', '--jar', str(exe), '--work', str(work)], check=True)
+          # Exercise Java resource extraction and external plotting dispatch. This is not a rendering test.
+          args = [str(exe), '--format', 'generic', '--input', str(work/'events.s2p.tsv'), '--gtf', str(work/'ann.gtf'), '--fasta', str(work/'ref.fa'), '--transcript-priority', 'annotation', '--out', str(work/'plot_probe'), '--plot-format', 'pdf', '--rscript', '__s2p_missing_rscript_for_test__']
+          p = subprocess.run(args, capture_output=True, text=True)
+          assert p.returncode != 0 and 'Rscript could not be started' in p.stdout+p.stderr, p.stdout+p.stderr
+          print('PASS: bundled R resource and external plotting dispatch')
+          PY
+      - name: Native shell smoke tests (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export S2P_NATIVE="$PWD/splice2protein"
+          python - <<'PY'
+          from pathlib import Path
+          s = Path('smoke_test.sh').read_text()
+          old = 'java -jar "$ROOT/target/splice2protein.jar"'
+          assert old in s
+          s = s.replace(old, '"$S2P_NATIVE"')
+          old = 'python3 "$ROOT/tests/behaviour_tests.py" --jar "$ROOT/target/splice2protein.jar"'
+          assert old in s
+          s = s.replace(old, 'python3 "$ROOT/tests/behaviour_tests_native.py" --jar "$S2P_NATIVE"')
+          Path('smoke_native.sh').write_text(s, encoding='utf-8')
+          PY
+          bash smoke_native.sh
+      - name: Package tested executable
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DISTRIBUTION: ${{ matrix.distribution }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          export BUILD_INFO="release-assets/BUILD_INFO-$PLATFORM.txt"
+          {
+            printf 'version=1.2.1\ncommit=%s\nplatform=%s\ndistribution=%s\nrunner_os=%s\nrunner_arch=%s\n' "$GITHUB_SHA" "$PLATFORM" "$DISTRIBUTION" "$RUNNER_OS" "$RUNNER_ARCH"
+            java -version 2>&1
+            native-image --version
+            mvn -v
+          } > "$BUILD_INFO"
+          NAME="splice2protein-1.2.1-$PLATFORM"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp splice2protein.exe "release-assets/$NAME.exe"
+          else
+            cp splice2protein "release-assets/$NAME"
+            chmod +x "release-assets/$NAME"
+            file "release-assets/$NAME"
+            tar -czf "release-assets/$NAME.tar.gz" -C release-assets "$NAME" "BUILD_INFO-$PLATFORM.txt" -C "$GITHUB_WORKSPACE" LICENSE
+          fi
+          if [[ "$PLATFORM" == linux-x86_64 ]]; then
+            cp target/splice2protein.jar release-assets/splice2protein-1.2.1.jar
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: splice2protein-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
