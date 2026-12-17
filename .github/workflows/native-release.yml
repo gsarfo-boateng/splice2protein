@@ -113,14 +113,14 @@ jobs:
       - name: Package tested executable
         shell: bash
         env:
-          PLATFORM: ${{ matrix.platform }}
-          DISTRIBUTION: ${{ matrix.distribution }}
+          S2P_PLATFORM: ${{ matrix.platform }}
+          S2P_DISTRIBUTION: ${{ matrix.distribution }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          export BUILD_INFO="release-assets/BUILD_INFO-$PLATFORM.txt"
+          export BUILD_INFO="release-assets/BUILD_INFO-$S2P_PLATFORM.txt"
           {
-            printf 'version=1.2.1\ncommit=%s\nplatform=%s\ndistribution=%s\nrunner_os=%s\nrunner_arch=%s\n' "$GITHUB_SHA" "$PLATFORM" "$DISTRIBUTION" "$RUNNER_OS" "$RUNNER_ARCH"
+            printf 'version=1.2.1\ncommit=%s\nplatform=%s\ndistribution=%s\nrunner_os=%s\nrunner_arch=%s\n' "$GITHUB_SHA" "$S2P_PLATFORM" "$S2P_DISTRIBUTION" "$RUNNER_OS" "$RUNNER_ARCH"
             java -version 2>&1
             if [[ "$RUNNER_OS" == Windows ]]; then
             powershell.exe -NoProfile -Command 'native-image --version; exit $LASTEXITCODE'
@@ -129,16 +129,16 @@ jobs:
           fi
             mvn -v
           } > "$BUILD_INFO"
-          NAME="splice2protein-1.2.1-$PLATFORM"
+          NAME="splice2protein-1.2.1-$S2P_PLATFORM"
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp splice2protein.exe "release-assets/$NAME.exe"
           else
             cp splice2protein "release-assets/$NAME"
             chmod +x "release-assets/$NAME"
             file "release-assets/$NAME"
-            tar -czf "release-assets/$NAME.tar.gz" -C release-assets "$NAME" "BUILD_INFO-$PLATFORM.txt" -C "$GITHUB_WORKSPACE" LICENSE
+            tar -czf "release-assets/$NAME.tar.gz" -C release-assets "$NAME" "BUILD_INFO-$S2P_PLATFORM.txt" -C "$GITHUB_WORKSPACE" LICENSE
           fi
-          if [[ "$PLATFORM" == linux-x86_64 ]]; then
+          if [[ "$S2P_PLATFORM" == linux-x86_64 ]]; then
             cp target/splice2protein.jar release-assets/splice2protein-1.2.1.jar
           fi
       - uses: actions/upload-artifact@v6
