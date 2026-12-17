@@ -245,8 +245,7 @@ splice2protein --format suppa2 --input comparison.dpsi --gtf annotation.gtf --fa
 ## 3. LeafCutter
 
 ```bash
-splice2protein --format leafcutter --input /path/to/leafcutter/results --comparison-name A_vs_B \
-  --gtf annotation.gtf --fasta genome.fa --out results
+splice2protein --format leafcutter --input /path/to/leafcutter/results --comparison-name A_vs_B --gtf annotation.gtf --fasta genome.fa --out results
 ```
 
 - Reads paired `*_cluster_significance.txt` and `*_effect_sizes.txt` files.
